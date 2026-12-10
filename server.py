@@ -1,0 +1,309 @@
+"""One Tennis synthetic-data demo. Local use only; the role picker is not authentication."""
+
+import argparse
+import json
+import re
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+
+BASE = Path(__file__).resolve().parent
+ROLES = {"admin", "coach-a", "coach-b"}
+STATUSES = {"pending", "present", "absent", "member_cancel", "coach_cancel", "makeup"}
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS members (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, coach TEXT NOT NULL,
+    remaining INTEGER NOT NULL CHECK(remaining >= 0),
+    next_renewal TEXT NOT NULL, paid INTEGER NOT NULL CHECK(paid IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS slots (
+    id TEXT PRIMARY KEY, date TEXT NOT NULL, time TEXT NOT NULL,
+    duration INTEGER NOT NULL, court TEXT NOT NULL, coach TEXT NOT NULL, title TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attendance (
+    slot_id TEXT REFERENCES slots NOT NULL, member_id TEXT REFERENCES members NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','present','absent','member_cancel','coach_cancel','makeup')),
+    deducted INTEGER NOT NULL DEFAULT 0 CHECK(deducted IN (0, 1)),
+    CHECK(status <> 'pending' OR deducted = 0), PRIMARY KEY(slot_id, member_id)
+);
+CREATE TABLE IF NOT EXISTS attendance_history (
+    id INTEGER PRIMARY KEY, slot_id TEXT NOT NULL, member_id TEXT NOT NULL,
+    demo_role TEXT NOT NULL, status_before TEXT NOT NULL, status_after TEXT NOT NULL,
+    deducted_before INTEGER NOT NULL, deducted_after INTEGER NOT NULL,
+    remaining_after INTEGER NOT NULL, changed_at TEXT NOT NULL,
+    FOREIGN KEY(slot_id, member_id) REFERENCES attendance(slot_id, member_id)
+);
+"""
+
+MEMBERS = [
+    ("m1", "가상회원 가람", "coach-a", 4, "2026-12-28", 1),
+    ("m2", "가상회원 나래", "coach-a", 2, "2026-12-18", 0),
+    ("m3", "가상회원 다온", "coach-b", 5, "2027-01-05", 1),
+    ("m4", "가상회원 라온", "coach-b", 0, "2026-12-18", 0),
+    ("m5", "가상회원 마루", "coach-a", 1, "2026-12-21", 1),
+]
+SLOTS = [
+    ("s1", "2026-12-14", "18:00", 40, "1코트", "coach-a", "입문 그룹 레슨"),
+    ("s2", "2026-12-14", "19:00", 40, "2코트", "coach-b", "저녁 그룹 레슨"),
+    ("s3", "2026-12-16", "18:00", 20, "1코트", "coach-a", "개인 레슨"),
+    ("s4", "2026-12-16", "19:00", 40, "2코트", "coach-b", "저녁 그룹 레슨"),
+]
+ENROLLMENTS = [
+    ("s1", "m1"), ("s1", "m2"), ("s2", "m3"), ("s2", "m4"),
+    ("s3", "m1"), ("s4", "m3"), ("s4", "m4"),
+]
+
+
+class ApiError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def connect(db):
+    conn = sqlite3.connect(db, timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def initialize(db):
+    path = Path(db)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(connect(path)) as conn:
+        objects = {
+            row["name"] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+            )
+        }
+        if objects:
+            marker = conn.execute(
+                "SELECT value FROM metadata WHERE key='one_tennis_demo_schema'"
+            ).fetchone() if "metadata" in objects else None
+            if marker is None or marker[0] != "1":
+                raise ValueError("기존 데이터베이스는 원테니스 데모가 아닙니다.")
+            return
+        try:
+            conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            conn.execute("INSERT INTO metadata VALUES ('one_tennis_demo_schema', '1')")
+            conn.executemany("INSERT INTO members VALUES (?, ?, ?, ?, ?, ?)", MEMBERS)
+            conn.executemany("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?, ?)", SLOTS)
+            conn.executemany(
+                "INSERT INTO attendance(slot_id, member_id) VALUES (?, ?)", ENROLLMENTS
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+
+def validate_role(role):
+    if not isinstance(role, str) or role not in ROLES:
+        raise ApiError(400, "데모 역할을 확인해 주세요.")
+    return role
+
+
+def make_state(conn, role):
+    member_filter = "" if role == "admin" else " WHERE coach = ?"
+    params = () if role == "admin" else (role,)
+    members = [
+        {"id": row["id"], "name": row["name"], "coach": row["coach"],
+         "remaining": row["remaining"], "nextRenewal": row["next_renewal"],
+         **({"paid": bool(row["paid"])} if role == "admin" else {})}
+        for row in conn.execute(
+            "SELECT id,name,coach,remaining,next_renewal"
+            + (",paid" if role == "admin" else "")
+            + " FROM members" + member_filter + " ORDER BY id", params
+        )
+    ]
+    allowed = {member["id"]: member for member in members}
+    slots = []
+    for row in conn.execute(
+        "SELECT * FROM slots" + member_filter + " ORDER BY date,time,id", params
+    ):
+        slot = dict(row)
+        slot["members"] = [
+            {"id": member["id"], "name": member["name"], "status": a["status"],
+             "deducted": bool(a["deducted"]), "remaining": member["remaining"]}
+            for a in conn.execute(
+                "SELECT member_id,status,deducted FROM attendance WHERE slot_id=? ORDER BY member_id",
+                (row["id"],)
+            )
+            if (member := allowed.get(a["member_id"])) is not None
+        ]
+        slots.append(slot)
+    return {"role": role, "slots": slots, "members": members}
+
+
+def get_state(db, role):
+    validate_role(role)
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN")
+        return make_state(conn, role)
+
+
+def parse_attendance(data):
+    if not isinstance(data, dict) or set(data) != {"slotId", "memberId", "status", "deducted"}:
+        raise ApiError(400, "수업, 회원, 출결 상태, 차감 여부가 필요합니다.")
+    slot, member, status, deducted = (data[k] for k in ("slotId", "memberId", "status", "deducted"))
+    if any(not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value)
+           for value in (slot, member)):
+        raise ApiError(400, "수업 또는 회원 번호가 올바르지 않습니다.")
+    if not isinstance(status, str) or status not in STATUSES or type(deducted) is not bool:
+        raise ApiError(400, "출결 상태 또는 차감 여부가 올바르지 않습니다.")
+    if status == "pending" and deducted:
+        raise ApiError(400, "미입력 상태에서는 횟수를 차감할 수 없습니다.")
+    return slot, member, status, int(deducted)
+
+
+def save_attendance(db, role, data):
+    validate_role(role)
+    slot, member, status, deducted = parse_attendance(data)
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        record = conn.execute("""
+            SELECT a.status, a.deducted, s.coach AS slot_coach, m.coach AS member_coach, m.remaining
+            FROM attendance a JOIN slots s ON s.id=a.slot_id JOIN members m ON m.id=a.member_id
+            WHERE a.slot_id=? AND a.member_id=?
+        """, (slot, member)).fetchone()
+        if record is None or (
+            role != "admin" and (role != record["slot_coach"] or role != record["member_coach"])
+        ):
+            raise ApiError(404, "수정할 수 있는 수업·회원 기록이 없습니다.")
+        remaining = record["remaining"] + record["deducted"] - deducted
+        if remaining < 0:
+            raise ApiError(409, "잔여 횟수가 없어 차감할 수 없습니다.")
+        if (record["status"], record["deducted"]) != (status, deducted):
+            conn.execute("UPDATE members SET remaining=? WHERE id=?", (remaining, member))
+            conn.execute(
+                "UPDATE attendance SET status=?, deducted=? WHERE slot_id=? AND member_id=?",
+                (status, deducted, slot, member)
+            )
+            conn.execute("""
+                INSERT INTO attendance_history
+                (slot_id,member_id,demo_role,status_before,status_after,
+                 deducted_before,deducted_after,remaining_after,changed_at)
+                VALUES (?,?,?,?,?,?,?,?,?)
+            """, (slot, member, role, record["status"], status, record["deducted"],
+                  deducted, remaining, datetime.now(timezone.utc).isoformat()))
+        return make_state(conn, role)
+
+
+def make_handler(db, web_dir=None):
+    web_dir = Path(web_dir) if web_dir is not None else BASE / "web"
+    static_paths = {
+        "/": ("index.html", "text/html; charset=utf-8"),
+        "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+        "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def send_body(self, status, mime, body):
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def json_reply(self, status, data):
+            self.send_body(status, "application/json; charset=utf-8",
+                           json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+        def get_role(self, query):
+            try:
+                params = parse_qs(query, keep_blank_values=True, max_num_fields=8)
+            except ValueError:
+                raise ApiError(400, "주소 형식을 확인해 주세요.") from None
+            values = params.get("role", [])
+            if len(values) != 1:
+                raise ApiError(400, "데모 역할을 하나 지정해 주세요.")
+            return validate_role(values[0])
+
+        def get_json(self):
+            if self.headers.get_content_type() != "application/json":
+                raise ApiError(415, "JSON 형식으로 보내 주세요.")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                raise ApiError(400, "요청 길이가 올바르지 않습니다.") from None
+            if not 1 <= length <= 8192:
+                raise ApiError(413 if length > 8192 else 400, "요청 길이가 올바르지 않습니다.")
+            try:
+                return json.loads(self.rfile.read(length))
+            except (ValueError, UnicodeError, RecursionError):
+                raise ApiError(400, "요청 내용을 읽을 수 없습니다.") from None
+
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
+
+        def process_request_method(self, method):
+            try:
+                if self.headers.get("Host") not in {
+                    f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}",
+                    "127.0.0.1", "localhost",
+                }:
+                    raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
+                parsed = urlsplit(self.path)
+                if method == "GET" and parsed.path in static_paths:
+                    filename, mime = static_paths[parsed.path]
+                    try:
+                        body = (web_dir / filename).read_bytes()
+                    except FileNotFoundError:
+                        raise ApiError(404, "화면 파일을 찾을 수 없습니다.") from None
+                    self.send_body(200, mime, body)
+                    return
+                if method == "GET" and parsed.path == "/api/state":
+                    reply = get_state(db, self.get_role(parsed.query))
+                elif method == "POST" and parsed.path == "/api/attendance":
+                    origin = self.headers.get("Origin")
+                    if origin and origin not in {
+                        f"http://127.0.0.1:{self.server.server_port}",
+                        f"http://localhost:{self.server.server_port}",
+                    }:
+                        raise ApiError(403, "다른 사이트에서 데모를 변경할 수 없습니다.")
+                    reply = save_attendance(db, self.get_role(parsed.query), self.get_json())
+                else:
+                    raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
+                self.json_reply(200, reply)
+            except ApiError as error:
+                self.json_reply(error.status, {"error": str(error)})
+            except sqlite3.Error as error:
+                self.log_error("Database failure: %s", type(error).__name__)
+                self.json_reply(503, {"error": "데이터를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."})
+            except ValueError:
+                self.json_reply(400, {"error": "요청 주소를 확인해 주세요."})
+
+        def do_GET(self):
+            self.process_request_method("GET")
+
+        def do_POST(self):
+            self.process_request_method("POST")
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--db", type=Path, default=BASE / "instance" / "demo.sqlite3")
+    args = parser.parse_args()
+    initialize(args.db)
+    with ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.db)) as server:
+        print(f"원테니스 로컬 데모: http://127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

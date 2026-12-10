@@ -1,0 +1,174 @@
+import json
+from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+import sqlite3
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from server import ApiError, connect, get_state, initialize, make_handler, save_attendance
+
+
+def request_payload(slot="s1", member="m1", status="present", deducted=False):
+    return {"slotId": slot, "memberId": member, "status": status, "deducted": deducted}
+
+
+def balance(state, member="m1"):
+    return next(row["remaining"] for row in state["members"] if row["id"] == member)
+
+
+class DemoTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "demo.db"
+        initialize(self.path)
+
+    def change(self, payload=None, role="admin"):
+        return save_attendance(self.path, role, request_payload() if payload is None else payload)
+
+    def state(self):
+        return get_state(self.path, "admin")
+
+    def log_count(self):
+        with closing(connect(self.path)) as conn:
+            return conn.execute("SELECT count(*) FROM attendance_history").fetchone()[0]
+
+    def test_scope_and_payment_redaction(self):
+        state_a = get_state(self.path, "coach-a")
+        state_b = get_state(self.path, "coach-b")
+        self.assertEqual(["s1", "s3"], [row["id"] for row in state_a["slots"]])
+        self.assertEqual(["s2", "s4"], [row["id"] for row in state_b["slots"]])
+        self.assertEqual({"m1", "m2", "m5"}, {row["id"] for row in state_a["members"]})
+        for state in (state_a, state_b):
+            self.assertNotIn('"paid"', json.dumps(state))
+        self.assertTrue(all(type(row["paid"]) is bool for row in self.state()["members"]))
+        initial = self.state()
+        with self.assertRaises(ApiError) as error:
+            self.change(request_payload("s2", "m3", deducted=True), "coach-a")
+        self.assertEqual(404, error.exception.status)
+        self.assertEqual(initial, self.state())
+        self.assertEqual(0, self.log_count())
+
+    def test_no_automatic_deduction_and_refund_once(self):
+        self.assertEqual(4, balance(self.change()))
+        self.assertEqual(4, balance(self.change(request_payload(status="absent"))))
+        self.assertEqual(3, balance(self.change(request_payload(status="absent", deducted=True))))
+        self.assertEqual(3, balance(self.change(request_payload(status="absent", deducted=True))))
+        self.assertEqual(3, balance(self.change(request_payload(status="present", deducted=True))))
+        self.assertEqual(4, balance(self.change(request_payload(status="pending"))))
+        self.assertEqual(4, balance(self.change(request_payload(status="pending"))))
+        self.assertEqual(5, self.log_count())
+
+    def test_deduction_uses_shared_member_balance(self):
+        state = self.change(request_payload(deducted=True), "coach-a")
+        memberships = [m for s in state["slots"] for m in s["members"] if m["id"] == "m1"]
+        self.assertEqual([3, 3], [m["remaining"] for m in memberships])
+        self.assertEqual([True, False], [m["deducted"] for m in memberships])
+
+    def test_group_attendance_and_credit_are_independent(self):
+        def group():
+            members = next(s for s in self.state()["slots"] if s["id"] == "s1")["members"]
+            return {m["id"]: (m["status"], m["deducted"], m["remaining"]) for m in members}
+
+        present = request_payload("s1", "m1", "present", True)
+        absent = request_payload("s1", "m2", "absent", False)
+        self.change(present, "coach-a")
+        self.change(absent, "coach-a")
+        self.change(present, "coach-a")
+        self.assertEqual({"m1": ("present", True, 3), "m2": ("absent", False, 2)}, group())
+        self.assertEqual(2, self.log_count())
+
+        self.change(request_payload("s1", "m1", "present", False), "coach-a")
+        self.change(absent, "coach-a")
+        self.assertEqual({"m1": ("present", False, 4), "m2": ("absent", False, 2)}, group())
+        self.assertEqual(3, self.log_count())
+
+    def test_overdraft_is_atomic(self):
+        initial = self.state()
+        with self.assertRaises(ApiError) as error:
+            self.change(request_payload("s2", "m4", "absent", True))
+        self.assertEqual(409, error.exception.status)
+        self.assertEqual(initial, self.state())
+        self.assertEqual(0, self.log_count())
+
+    def test_bad_request_never_mutates(self):
+        initial = self.state()
+        invalid = [[], {}, dict(request_payload(), paid=True),
+                   request_payload(status=[]), request_payload(deducted=1),
+                   request_payload(status="pending", deducted=True), request_payload(slot=True),
+                   request_payload(member="m" * 80), request_payload(status="unrecognized")]
+        for data in invalid:
+            with self.subTest(data=data), self.assertRaises(ApiError) as error:
+                self.change(data)
+            self.assertEqual(400, error.exception.status)
+        self.assertEqual(initial, self.state())
+
+    def test_persistence_and_no_reseed(self):
+        self.change(request_payload(deducted=True))
+        initialize(self.path)
+        self.assertEqual(3, balance(self.state()))
+        self.assertEqual(1, self.log_count())
+
+    def test_rejects_unrelated_database(self):
+        path = self.path.with_name("unrelated.db")
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("CREATE TABLE unrelated (id TEXT)")
+        with self.assertRaises(ValueError):
+            initialize(path)
+        with closing(sqlite3.connect(path)) as conn:
+            self.assertEqual(["unrelated"], [r[0] for r in conn.execute("SELECT name FROM sqlite_master")])
+
+    def test_concurrent_repeated_saves_charge_once(self):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.change(request_payload(deducted=True)), range(12)))
+        self.assertTrue(all(balance(result) == 3 for result in results))
+        self.assertEqual(1, self.log_count())
+
+    def test_loopback_http(self):
+        web = Path(self.temp.name) / "web"
+        web.mkdir()
+        (web / "index.html").write_text("테스트용 HTML", encoding="utf-8")
+        (web / "app.js").write_text("console.info('test');", encoding="utf-8")
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.path, web))
+        except PermissionError as error:
+            self.skipTest(f"localhost socket unavailable: {error}")
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        client = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+        self.addCleanup(client.close)
+
+        def call(method, path, payload=None, headers=None):
+            client.request(method, path, payload, headers or {})
+            response = client.getresponse()
+            return response.status, response.read()
+
+        self.assertEqual((200, "테스트용 HTML".encode()), call("GET", "/"))
+        self.assertEqual(200, call("GET", "/app.js")[0])
+        self.assertEqual(404, call("GET", "/../server.py")[0])
+        self.assertEqual(400, call("GET", "/api/state")[0])
+        self.assertEqual(400, call("GET", "/api/state?role=admin&role=coach-a")[0])
+        status, raw = call("GET", "/api/state?role=coach-b")
+        self.assertEqual(200, status)
+        self.assertEqual("coach-b", json.loads(raw)["role"])
+        self.assertEqual(400, call("POST", "/api/attendance?role=coach-a", "{",
+                                   {"Content-Type": "application/json"})[0])
+        self.assertEqual(403, call("POST", "/api/attendance?role=coach-a",
+                                   json.dumps(request_payload(deducted=True)),
+                                   {"Content-Type": "application/json", "Origin": "http://unrelated.example"})[0])
+        status, raw = call("POST", "/api/attendance?role=coach-a",
+                           json.dumps(request_payload(deducted=True)),
+                           {"Content-Type": "application/json"})
+        self.assertEqual(200, status)
+        self.assertEqual(3, balance(json.loads(raw)))
+
+
+if __name__ == "__main__":
+    unittest.main()
