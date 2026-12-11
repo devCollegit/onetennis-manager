@@ -9,6 +9,7 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 #attendanceHistory{margin-top:1.15rem}.history-list{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}.history-list li{background:#fff;border:1px solid #dde5d5;border-radius:.7rem;padding:.7rem .85rem;overflow-wrap:anywhere}.history-list li span,.history-list small{font-size:.84rem;color:#475645}.draft-note{color:#7a4914}.draft-note:empty{display:none}
 .member-search{display:grid;gap:.25rem;margin-bottom:1rem;color:var(--green);font-weight:700}.member-search input,.member-note textarea{font:inherit;color:inherit;width:100%;min-width:0;background:#fff;border:1px solid #acc6b7;border-radius:.5rem;padding:.55rem .7rem}.member-search input{max-width:26rem;min-height:44px}.member-note{grid-column:1/-1;display:grid;gap:.4rem;border-top:1px solid var(--line);margin-top:.35rem;padding-top:.7rem;overflow-wrap:anywhere}.member-note p span,.member-note textarea{white-space:pre-wrap}.member-note label{font-weight:750;color:var(--green)}.member-note small{color:var(--muted)}.member-note textarea:focus-visible{outline:3px solid #629838;outline-offset:3px}.member-actions{display:flex;flex-wrap:wrap;gap:.45rem}.secondary{justify-self:start;min-height:44px;border:1px solid var(--line);border-radius:.45rem;background:#fff;color:var(--green);padding:.35rem .75rem;font-weight:700}
 .staff-panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:clamp(1rem,4vw,1.5rem);max-width:32rem}.staff-panel h2{margin-bottom:.35rem}.staff-panel p{color:var(--muted)}.staff-panel form{display:grid;gap:.5rem}.staff-panel form label{font-weight:750;color:var(--green)}.staff-panel form input{width:100%;min-width:0;min-height:44px;border:1px solid #acc6b7;border-radius:.5rem;padding:.45rem .65rem}.staff-panel form .save{margin-top:.55rem;justify-self:start}.staff-bar{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.4rem .7rem;font-size:.9rem}.staff-bar .secondary{white-space:nowrap}@media(max-width:390px){.staff-bar{align-items:flex-end;flex-direction:column;gap:.25rem}.staff-panel .save{width:100%}}
+.member-assignment{grid-column:1/-1;display:grid;gap:.4rem;border-top:1px solid var(--line);margin-top:.35rem;padding-top:.7rem}.member-assignment label{font-weight:750;color:var(--green)}.member-assignment small{color:var(--muted)}.member-assignment select{justify-self:start;width:min(100%,18rem);min-height:44px}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
@@ -184,7 +185,7 @@ const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
 const drafts=new Map();
-let memberEdit=null;
+let memberEdit=null, assignmentEdit=null;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -232,7 +233,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -282,7 +283,7 @@ if(staffFeature){
  });
  $("staffSignOut")?.addEventListener("click",async()=>{
   if(busy||staffChecking||!state)return;
-  if((memberEdit||drafts.size)&&!window.confirm("저장하지 않은 출결이나 레슨 메모를 버리고 로그아웃할까요?"))return;
+  if((memberEdit||assignmentEdit||drafts.size)&&!window.confirm("저장하지 않은 변경을 버리고 로그아웃할까요?"))return;
   busy=true;clear();
   try{
    const res=await fetch("api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
@@ -300,17 +301,26 @@ function switchView(v){
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
   clear();render();
 }
+function renderAssignment(member){
+ if(!staffMode||state?.role!=="admin"||typeof member.assignmentEditable!=="boolean")return "";
+ const coach=esc(COACH[member.coach]||member.coach);
+ if(!member.assignmentEditable)return '<div class="member-assignment"><p><strong>담당 코치:</strong> '+coach+'</p><small>연결된 수업이 있어 여기서 담당 코치를 바꿀 수 없습니다.</small></div>';
+ if(assignmentEdit?.id!==member.id)return '<div class="member-assignment"><p><strong>담당 코치:</strong> '+coach+'</p><button class="secondary" type="button" data-edit-assignment="open" data-member="'+esc(member.id)+'"'+(memberEdit||assignmentEdit?' disabled':'')+'>담당 코치 변경</button></div>';
+ const id=esc("member-coach-"+member.id);
+ const options=["coach-a","coach-b"].map(c=>'<option value="'+c+'"'+(assignmentEdit.coach===c?' selected':'')+'>'+COACH[c]+'</option>').join("");
+ return '<form class="member-assignment" data-member-assignment="'+esc(member.id)+'"><p><strong>현재 담당:</strong> '+coach+'</p><label for="'+id+'">변경할 담당 코치</label><select id="'+id+'" name="coach"><option value="">코치를 선택하세요</option>'+options+'</select><small>저장하면 이 회원은 새 담당 코치의 목록에 표시됩니다. 잔여 횟수는 변경되지 않습니다.</small><div class="member-actions"><button type="submit" class="save">담당 변경 저장</button><button type="button" class="secondary" data-edit-assignment="cancel">변경 취소</button></div></form>';
+}
 function renderMembers(){
  const query=$("memberSearch")?.value?.trim().toLocaleLowerCase("ko")||"";
  const scopeLabel=$("memberScope");
  if(scopeLabel)scopeLabel.textContent=!state?"표시 범위를 불러오는 중입니다.":state.role==="admin"?"운영자 체험 · 전체 회원 · 결제 여부 표시":(COACH[state.role]||"코치")+" 체험 · 담당 회원만 표시";
- const matches=(state?.members??[]).filter(m=>m.id===memberEdit?.id||m.name.toLocaleLowerCase("ko").includes(query));
+ const matches=(state?.members??[]).filter(m=>m.id===memberEdit?.id||m.id===assignmentEdit?.id||m.name.toLocaleLowerCase("ko").includes(query));
  $("memberList").innerHTML=!state?'<p class="empty">회원 목록을 불러오는 중입니다.</p>':!matches.length?'<p class="empty">'+(query?"검색에 맞는 회원이 없습니다.":"표시할 회원이 없습니다.")+'</p>':matches.map(m=>{
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
   return '<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
    (editing?'<form class="member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small><div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':
-   '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p><button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(memberEdit?' disabled':'')+'>메모 수정</button></div>')+'</article>';
+   '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p><button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(memberEdit||assignmentEdit?' disabled':'')+'>메모 수정</button></div>')+renderAssignment(m)+'</article>';
  }).join("");
 }
 function render(){
@@ -353,20 +363,51 @@ const memberList=$("memberList");
 if($("memberSearch"))$("memberSearch").addEventListener("input",()=>{if(!busy)renderMembers();});
 if(memberList){
  memberList.addEventListener("click",e=>{
-  const button=e.target.closest("[data-edit-note]");if(!button||busy)return;
+  if(busy)return;
+  const assignment=e.target.closest("[data-edit-assignment]");
+  if(staffMode&&state?.role==="admin"&&assignment?.dataset.editAssignment){
+   if(assignment.dataset.editAssignment==="cancel"&&assignmentEdit){assignmentEdit=null;clear();renderMembers();return;}
+   const m=state.members.find(m=>m.id===assignment.dataset.member);
+   if(assignment.dataset.editAssignment!=="open"||m?.assignmentEditable!==true||memberEdit||assignmentEdit)return;
+   assignmentEdit={id:m.id,coach:""};clear();renderMembers();$("member-coach-"+m.id)?.focus();return;
+  }
+  const button=e.target.closest("[data-edit-note]");if(!button)return;
   if(button.dataset.editNote==="cancel"&&memberEdit){
    memberEdit=null;clear();renderMembers();return;
   }
   const m=state?.members?.find(m=>m.id===button.dataset.member);
-  if(button.dataset.editNote!=="open"||!m||memberEdit)return;
+  if(button.dataset.editNote!=="open"||!m||memberEdit||assignmentEdit)return;
   memberEdit={id:m.id,text:m.lessonNote||""};clear();renderMembers();
   $("member-note-"+m.id)?.focus();
  });
  memberList.addEventListener("input",e=>{
+  const assignment=e.target.closest("[data-member-assignment]");
+  if(assignmentEdit&&assignment?.dataset.memberAssignment===assignmentEdit.id&&e.target.name==="coach")assignmentEdit.coach=e.target.value;
   const f=e.target.closest("[data-member-note]");
   if(f&&memberEdit?.id===f.dataset.memberNote&&e.target.name==="lessonNote")memberEdit.text=e.target.value;
  });
+ memberList.addEventListener("change",e=>{
+  const f=e.target.closest("[data-member-assignment]");
+  if(assignmentEdit&&f?.dataset.memberAssignment===assignmentEdit.id&&e.target.name==="coach")assignmentEdit.coach=e.target.value;
+ });
  memberList.addEventListener("submit",async e=>{
+  const assignment=e.target.closest("[data-member-assignment]");
+  if(assignment?.dataset.memberAssignment){
+   e.preventDefault();
+   if(busy||!staffMode||state?.role!=="admin"||assignmentEdit?.id!==assignment.dataset.memberAssignment)return;
+   const m=state.members.find(m=>m.id===assignmentEdit.id), coach=assignment.elements.coach.value;
+   if(m?.assignmentEditable!==true)return;
+   assignmentEdit.coach=coach;clear();
+   if(!["coach-a","coach-b"].includes(coach)||coach===m.coach){stateError(new Error("현재와 다른 담당 코치를 선택해 주세요."));return;}
+   if(!window.confirm(m.name+"의 담당을 "+COACH[m.coach]+"에서 "+COACH[coach]+"로 바꿀까요?"))return;
+   busy=true;
+   if($("memberSearch"))$("memberSearch").disabled=true;
+   for(const control of assignment.elements)control.disabled=true;
+   try{state=await request("member-assignment",{memberId:m.id,coach});assignmentEdit=null;render();$("notice").textContent="담당 코치를 "+COACH[coach]+"로 변경했습니다.";}
+   catch(err){stateError(err);for(const control of assignment.elements)control.disabled=false;}
+   finally{busy=false;if($("memberSearch"))$("memberSearch").disabled=false;}
+   return;
+  }
   const f=e.target.closest("[data-member-note]");if(!f)return;e.preventDefault();
   if(busy||memberEdit?.id!==f.dataset.memberNote)return;
   memberEdit.text=f.elements.lessonNote.value;clear();

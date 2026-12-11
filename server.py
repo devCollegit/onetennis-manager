@@ -119,17 +119,21 @@ def validate_role(role):
     return role
 
 
-def make_state(conn, role):
+def make_state(conn, role, *, include_assignment=False):
+    show_assignment = include_assignment and role == "admin"
     member_filter = "" if role == "admin" else " WHERE coach = ?"
     params = () if role == "admin" else (role,)
     members = [
         {"id": row["id"], "name": row["name"], "coach": row["coach"],
          "remaining": row["remaining"], "nextRenewal": row["next_renewal"],
          "lessonNote": row["lesson_note"],
+         **({"assignmentEditable": bool(row["assignment_editable"])} if show_assignment else {}),
          **({"paid": bool(row["paid"])} if role == "admin" else {})}
         for row in conn.execute(
             "SELECT id,name,coach,remaining,next_renewal,lesson_note"
             + (",paid" if role == "admin" else "")
+            + (",NOT EXISTS (SELECT 1 FROM attendance a WHERE a.member_id=members.id) AS assignment_editable"
+               if show_assignment else "")
             + " FROM members" + member_filter + " ORDER BY id", params
         )
     ]
@@ -172,11 +176,11 @@ def make_state(conn, role):
     return state
 
 
-def get_state(db, role):
+def get_state(db, role, *, include_assignment=False):
     validate_role(role)
     with closing(connect(db)) as conn, conn:
         conn.execute("BEGIN")
-        return make_state(conn, role)
+        return make_state(conn, role, include_assignment=include_assignment)
 
 
 def parse_attendance(data):
@@ -193,7 +197,7 @@ def parse_attendance(data):
     return slot, member, status, int(deducted)
 
 
-def save_attendance(db, role, data):
+def save_attendance(db, role, data, *, include_assignment=False):
     validate_role(role)
     slot, member, status, deducted = parse_attendance(data)
     with closing(connect(db)) as conn, conn:
@@ -223,10 +227,10 @@ def save_attendance(db, role, data):
                 VALUES (?,?,?,?,?,?,?,?,?)
             """, (slot, member, role, record["status"], status, record["deducted"],
                   deducted, remaining, datetime.now(timezone.utc).isoformat()))
-        return make_state(conn, role)
+        return make_state(conn, role, include_assignment=include_assignment)
 
 
-def save_member_note(db, role, data):
+def save_member_note(db, role, data, *, include_assignment=False):
     validate_role(role)
     if not isinstance(data, dict) or set(data) != {"memberId", "lessonNote"}:
         raise ApiError(400, "회원 번호와 레슨 메모가 필요합니다.")
@@ -246,7 +250,31 @@ def save_member_note(db, role, data):
         if record is None or (role != "admin" and role != record["coach"]):
             raise ApiError(404, "수정할 수 있는 회원이 없습니다.")
         conn.execute("UPDATE members SET lesson_note=? WHERE id=?", (note, member))
-        return make_state(conn, role)
+        return make_state(conn, role, include_assignment=include_assignment)
+
+
+def save_member_assignment(db, role, data, *, include_assignment=False):
+    if not include_assignment:
+        raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
+    if role != "admin":
+        raise ApiError(403, "운영자만 담당 코치를 변경할 수 있습니다.")
+    if not isinstance(data, dict) or set(data) != {"memberId", "coach"}:
+        raise ApiError(400, "회원 번호와 담당 코치가 필요합니다.")
+    member, coach = data["memberId"], data["coach"]
+    if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
+        raise ApiError(400, "회원 번호가 올바르지 않습니다.")
+    if coach not in ("coach-a", "coach-b"):
+        raise ApiError(400, "담당 코치를 확인해 주세요.")
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        record = conn.execute("SELECT coach FROM members WHERE id=?", (member,)).fetchone()
+        if record is None:
+            raise ApiError(404, "가상 회원을 찾을 수 없습니다.")
+        if record["coach"] != coach:
+            if conn.execute("SELECT 1 FROM attendance WHERE member_id=? LIMIT 1", (member,)).fetchone():
+                raise ApiError(409, "편성된 수업이 있어 담당 코치를 변경할 수 없습니다.")
+            conn.execute("UPDATE members SET coach=? WHERE id=?", (coach, member))
+        return make_state(conn, role, include_assignment=True)
 
 
 class StaffDemo:
@@ -376,7 +404,11 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
                 parsed = urlsplit(self.path)
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
-                write_route = parsed.path in {"/api/attendance", "/api/member-note"}
+                writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note}
+                if staff_demo is not None:
+                    writers["/api/member-assignment"] = save_member_assignment
+                write_route = parsed.path in writers
+                include_assignment = staff_demo is not None
                 if staff_demo is not None and self.server.server_address[0] != "127.0.0.1":
                     raise ApiError(400, "직원 로그인 체험은 이 컴퓨터에서만 사용할 수 있습니다.")
                 if method == "POST" and (write_route or auth_route and staff_demo is not None):
@@ -396,7 +428,8 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     return
                 if staff_demo is not None and method == "POST" and parsed.path == "/api/login":
                     role, token = staff_demo.login(self.get_json(1024))
-                    self.json_reply(200, get_state(db, role), self.session_cookie(token))
+                    self.json_reply(200, get_state(db, role, include_assignment=include_assignment),
+                                    self.session_cookie(token))
                     return
                 if staff_demo is not None and method == "POST" and parsed.path == "/api/logout":
                     if self.get_json(1024) != {}:
@@ -406,10 +439,13 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     return
                 if method == "GET" and (parsed.path == "/api/state" or
                                         staff_demo is not None and parsed.path == "/api/session"):
-                    reply = get_state(db, self.get_role(parsed.query))
+                    reply = get_state(db, self.get_role(parsed.query), include_assignment=include_assignment)
                 elif method == "POST" and write_route:
-                    save = save_attendance if parsed.path == "/api/attendance" else save_member_note
-                    reply = save(db, self.get_role(parsed.query), self.get_json())
+                    role = self.get_role(parsed.query)
+                    if parsed.path == "/api/member-assignment" and role != "admin":
+                        raise ApiError(403, "운영자만 담당 코치를 변경할 수 있습니다.")
+                    reply = writers[parsed.path](db, role, self.get_json(),
+                                                 include_assignment=include_assignment)
                 else:
                     raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
                 self.json_reply(200, reply)
