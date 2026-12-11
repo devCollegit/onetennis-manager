@@ -132,7 +132,8 @@ function scope(data,role){
   const allowed=c=>role==="admin"||role===c;
   const byId=Object.fromEntries(data.members.map(m=>[m.id,m]));
   return {role,slots:data.slots.filter(s=>allowed(s.coach)).map(s=>({...s,members:s.members.map(m=>({...m,name:byId[m.id].name,remaining:byId[m.id].remaining}))})),
-    members:data.members.filter(m=>allowed(m.coach)).map(({paid,...m})=>role==="admin"?{...m,paid}:m)};
+    members:data.members.filter(m=>allowed(m.coach)).map(({paid,...m})=>role==="admin"?{...m,paid}:m),
+    ...(role==="admin"?{history:Array.isArray(data.history)?data.history.slice(0,20):[]}:{})};
 }
 function applyAttendance(data,role,{slotId,memberId,status,deducted}){
   const slot=data.slots.find(s=>s.id===slotId);
@@ -143,6 +144,10 @@ function applyAttendance(data,role,{slotId,memberId,status,deducted}){
   if(deducted&&status==="pending") throw new Error("출결을 먼저 정해 주세요.");
   const next=person.remaining+Number(row.deducted)-Number(deducted);
   if(next<0) throw new Error("남은 수강권이 없어 차감할 수 없습니다.");
+  if(row.status!==status||row.deducted!==deducted){
+    const event={slotId,memberId,beforeStatus:row.status,afterStatus:status,beforeDeducted:row.deducted,afterDeducted:deducted,balanceDelta:next-person.remaining,at:new Date().toISOString()};
+    data.history=[event,...(Array.isArray(data.history)?data.history:[])].slice(0,20);
+  }
   person.remaining=next; row.status=status; row.deducted=deducted;
   return scope(data,role);
 }
@@ -198,6 +203,17 @@ function render(){
    return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite">'+(draft?'저장 전 변경':'')+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
  }).join("")+'</article>').join("");
  $("memberList").innerHTML=state?.members?.length?state.members.map(m=>'<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div></article>').join(""):'<p class="empty">표시할 회원이 없습니다.</p>';
+ const history=$("attendanceHistory"), list=$("historyList");
+ if(history&&list){
+  history.hidden=!Array.isArray(state?.history);
+  list.innerHTML=history.hidden?"":!state.history.length?'<p class="empty">아직 변경 이력이 없습니다.</p>':'<ol class="history-list">'+state.history.map(h=>{
+   const member=state.members.find(m=>m.id===h.memberId), slot=state.slots.find(s=>s.id===h.slotId);
+   const at=new Date(h.at);
+   const when=Number.isNaN(at.valueOf())?"":new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}).format(at);
+   const delta=h.balanceDelta<0?"1회 차감":h.balanceDelta>0?"1회 복구":"잔여 변동 없음";
+   return '<li><div><strong>'+esc(member?.name||"가상 회원")+'</strong> <span>'+esc(slot?slot.date.slice(5)+' '+slot.time:"")+'</span></div><div>'+esc(STATUS[h.beforeStatus]||"미기록")+' → '+esc(STATUS[h.afterStatus]||"미기록")+' · '+delta+'</div><small>'+esc(when)+'</small></li>';
+  }).join("")+'</ol>';
+ }
 }
 async function refresh(){
  const rev=++revision;clear();state=null;render();

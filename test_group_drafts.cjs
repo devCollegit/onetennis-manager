@@ -17,7 +17,7 @@ class E {
  get innerHTML(){return this.valueHTML||''}
 }
 const state={};
-const elems=Object.fromEntries(['role','dates','metrics','slots','memberList','notice','error','schedule','members','modeLabel','reset','tabs'].map(k=>[k,new E()]));
+const elems=Object.fromEntries(['role','dates','metrics','slots','memberList','notice','error','schedule','members','modeLabel','reset','tabs','attendanceHistory','historyList'].map(k=>[k,new E()]));
 elems.role.value='admin';
 const document={documentElement:{dataset:{mode:'browser'}},getElementById:k=>elems[k],querySelector:()=>elems.tabs,querySelectorAll:()=>[]};
 vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)=>state[k]=v},window:{confirm:()=>true}});
@@ -46,7 +46,16 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
   assert.equal(data.members.find(m=>m.id==='m1').remaining,3);
   assert.equal(data.members.find(m=>m.id==='m2').remaining,2);
   assert.doesNotMatch(slots.innerHTML,/저장 전 변경/);
-  console.log('M2 own save: absent persisted; M1/M2 balances 3/2.');
+  assert.equal(elems.attendanceHistory.hidden,false);
+  assert.match(elems.historyList.innerHTML,/가상회원 가람/);
+  assert.match(elems.historyList.innerHTML,/1회 차감/);
+  assert.match(elems.historyList.innerHTML,/가상회원 나래/);
+  elems.role.value='coach-a';
+  elems.role.events.change();
+  await new Promise(r=>setImmediate(r));
+  assert.equal(elems.attendanceHistory.hidden,true);
+  assert.equal(elems.historyList.innerHTML,'');
+  console.log('M2 own save: absent persisted; M1/M2 balances 3/2; history shown only to admin.');
  }
 
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -63,6 +63,40 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(4, balance(self.change(request_payload(status="pending"))))
         self.assertEqual(5, self.log_count())
 
+    def test_history_is_admin_only_latest_first_and_excludes_repeated_saves(self):
+        self.assertEqual([], self.state()["history"])
+        debit = request_payload(status="absent", deducted=True)
+        reverse = request_payload(status="absent")
+        for payload in (debit, debit, reverse, reverse):
+            self.assertNotIn("history", self.change(payload, "coach-a"))
+        self.assertNotIn("history", get_state(self.path, "coach-b"))
+        newest, oldest = self.state()["history"]
+        for entry in (newest, oldest):
+            self.assertEqual({"slotId", "memberId", "beforeStatus", "afterStatus",
+                              "beforeDeducted", "afterDeducted", "balanceDelta", "at"}, set(entry))
+            self.assertEqual(("s1", "m1"), (entry["slotId"], entry["memberId"]))
+            self.assertTrue(entry["at"].endswith("+00:00"))
+        self.assertEqual(("absent", "absent", True, False, 1),
+                         tuple(newest[key] for key in ("beforeStatus", "afterStatus",
+                                                       "beforeDeducted", "afterDeducted", "balanceDelta")))
+        self.assertEqual(("pending", "absent", False, True, -1),
+                         tuple(oldest[key] for key in ("beforeStatus", "afterStatus",
+                                                       "beforeDeducted", "afterDeducted", "balanceDelta")))
+
+    def test_history_keeps_only_twenty_latest_entries_in_state(self):
+        # Twenty-two transitions with distinct consecutive statuses. Use a different
+        # member for the newest change so an ascending query cannot pass.
+        for index in range(22):
+            self.change(request_payload(status="present" if index % 2 == 0 else "absent"))
+        state = self.change(request_payload(member="m2", status="makeup"))
+        history = state["history"]
+        self.assertEqual(20, len(history))
+        self.assertEqual(23, self.log_count())
+        self.assertEqual("m2", history[0]["memberId"])
+        self.assertEqual("makeup", history[0]["afterStatus"])
+        self.assertEqual("absent", history[1]["afterStatus"])
+        self.assertTrue(all(entry["balanceDelta"] == 0 for entry in history))
+
     def test_deduction_uses_shared_member_balance(self):
         state = self.change(request_payload(deducted=True), "coach-a")
         memberships = [m for s in state["slots"] for m in s["members"] if m["id"] == "m1"]

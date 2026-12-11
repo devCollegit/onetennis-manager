@@ -137,7 +137,27 @@ def make_state(conn, role):
             if (member := allowed.get(a["member_id"])) is not None
         ]
         slots.append(slot)
-    return {"role": role, "slots": slots, "members": members}
+    state = {"role": role, "slots": slots, "members": members}
+    if role == "admin":
+        state["history"] = [
+            {
+                "slotId": row["slot_id"],
+                "memberId": row["member_id"],
+                "beforeStatus": row["status_before"],
+                "afterStatus": row["status_after"],
+                "beforeDeducted": bool(row["deducted_before"]),
+                "afterDeducted": bool(row["deducted_after"]),
+                "balanceDelta": row["deducted_before"] - row["deducted_after"],
+                "at": row["changed_at"],
+            }
+            for row in conn.execute("""
+                SELECT slot_id, member_id, status_before, status_after,
+                       deducted_before, deducted_after, changed_at
+                FROM attendance_history
+                ORDER BY id DESC LIMIT 20
+            """)
+        ]
+    return state
 
 
 def get_state(db, role):
