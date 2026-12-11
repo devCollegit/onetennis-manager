@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS members (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, coach TEXT NOT NULL,
     remaining INTEGER NOT NULL CHECK(remaining >= 0),
-    next_renewal TEXT NOT NULL, paid INTEGER NOT NULL CHECK(paid IN (0, 1))
+    next_renewal TEXT NOT NULL, paid INTEGER NOT NULL CHECK(paid IN (0, 1)),
+    lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120)
 );
 CREATE TABLE IF NOT EXISTS slots (
     id TEXT PRIMARY KEY, date TEXT NOT NULL, time TEXT NOT NULL,
@@ -75,7 +76,8 @@ def connect(db):
 def initialize(db):
     path = Path(db)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(connect(path)) as conn:
+    with closing(connect(path)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
         objects = {
             row["name"] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
@@ -87,19 +89,22 @@ def initialize(db):
             ).fetchone() if "metadata" in objects else None
             if marker is None or marker[0] != "1":
                 raise ValueError("기존 데이터베이스는 원테니스 데모가 아닙니다.")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(members)")}
+            if "lesson_note" not in columns:
+                conn.execute("ALTER TABLE members ADD COLUMN lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120)")
             return
-        try:
-            conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
-            conn.execute("INSERT INTO metadata VALUES ('one_tennis_demo_schema', '1')")
-            conn.executemany("INSERT INTO members VALUES (?, ?, ?, ?, ?, ?)", MEMBERS)
-            conn.executemany("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?, ?)", SLOTS)
-            conn.executemany(
-                "INSERT INTO attendance(slot_id, member_id) VALUES (?, ?)", ENROLLMENTS
-            )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        for statement in SCHEMA.split(";"):
+            if statement.strip():
+                conn.execute(statement)
+        conn.execute("INSERT INTO metadata VALUES ('one_tennis_demo_schema', '1')")
+        conn.executemany(
+            "INSERT INTO members (id,name,coach,remaining,next_renewal,paid) VALUES (?,?,?,?,?,?)",
+            MEMBERS
+        )
+        conn.executemany("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?, ?)", SLOTS)
+        conn.executemany(
+            "INSERT INTO attendance(slot_id, member_id) VALUES (?, ?)", ENROLLMENTS
+        )
 
 
 def validate_role(role):
@@ -114,9 +119,10 @@ def make_state(conn, role):
     members = [
         {"id": row["id"], "name": row["name"], "coach": row["coach"],
          "remaining": row["remaining"], "nextRenewal": row["next_renewal"],
+         "lessonNote": row["lesson_note"],
          **({"paid": bool(row["paid"])} if role == "admin" else {})}
         for row in conn.execute(
-            "SELECT id,name,coach,remaining,next_renewal"
+            "SELECT id,name,coach,remaining,next_renewal,lesson_note"
             + (",paid" if role == "admin" else "")
             + " FROM members" + member_filter + " ORDER BY id", params
         )
@@ -214,6 +220,29 @@ def save_attendance(db, role, data):
         return make_state(conn, role)
 
 
+def save_member_note(db, role, data):
+    validate_role(role)
+    if not isinstance(data, dict) or set(data) != {"memberId", "lessonNote"}:
+        raise ApiError(400, "회원 번호와 레슨 메모가 필요합니다.")
+    member, note = data["memberId"], data["lessonNote"]
+    if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
+        raise ApiError(400, "회원 번호가 올바르지 않습니다.")
+    if not isinstance(note, str):
+        raise ApiError(400, "레슨 메모는 글자로 입력해 주세요.")
+    note = note.strip()
+    if len(note) > 120:
+        raise ApiError(400, "레슨 메모는 120자까지 입력할 수 있습니다.")
+    if re.search(r"[\x00-\x08\x0B\x0C\x0E-\x1F\uD800-\uDFFF]", note):
+        raise ApiError(400, "메모에서 사용할 수 없는 문자가 있습니다.")
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        record = conn.execute("SELECT coach FROM members WHERE id=?", (member,)).fetchone()
+        if record is None or (role != "admin" and role != record["coach"]):
+            raise ApiError(404, "수정할 수 있는 회원이 없습니다.")
+        conn.execute("UPDATE members SET lesson_note=? WHERE id=?", (note, member))
+        return make_state(conn, role)
+
+
 def make_handler(db, web_dir=None):
     web_dir = Path(web_dir) if web_dir is not None else BASE / "web"
     static_paths = {
@@ -283,14 +312,15 @@ def make_handler(db, web_dir=None):
                     return
                 if method == "GET" and parsed.path == "/api/state":
                     reply = get_state(db, self.get_role(parsed.query))
-                elif method == "POST" and parsed.path == "/api/attendance":
+                elif method == "POST" and parsed.path in {"/api/attendance", "/api/member-note"}:
                     origin = self.headers.get("Origin")
                     if origin and origin not in {
                         f"http://127.0.0.1:{self.server.server_port}",
                         f"http://localhost:{self.server.server_port}",
                     }:
                         raise ApiError(403, "다른 사이트에서 데모를 변경할 수 없습니다.")
-                    reply = save_attendance(db, self.get_role(parsed.query), self.get_json())
+                    save = save_attendance if parsed.path == "/api/attendance" else save_member_note
+                    reply = save(db, self.get_role(parsed.query), self.get_json())
                 else:
                     raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
                 self.json_reply(200, reply)

@@ -9,7 +9,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from server import ApiError, connect, get_state, initialize, make_handler, save_attendance
+from server import ApiError, SCHEMA, connect, get_state, initialize, make_handler, save_attendance, save_member_note
 
 
 def request_payload(slot="s1", member="m1", status="present", deducted=False):
@@ -156,6 +156,50 @@ class DemoTest(unittest.TestCase):
         with closing(sqlite3.connect(path)) as conn:
             self.assertEqual(["unrelated"], [r[0] for r in conn.execute("SELECT name FROM sqlite_master")])
 
+    def test_member_note_own_save_reload_admin_visibility_and_clear(self):
+        before = self.state()
+        note = "포핸드 리듬 연습"
+        result = save_member_note(self.path, "coach-a", {"memberId": "m1", "lessonNote": "  " + note + " "})
+        changed = next(row for row in result["members"] if row["id"] == "m1")
+        self.assertEqual(note, changed["lessonNote"])
+        self.assertNotIn("paid", changed)
+        self.assertNotIn("m1", {m["id"] for m in get_state(self.path, "coach-b")["members"]})
+        self.assertEqual(note, next(m["lessonNote"] for m in get_state(self.path, "coach-a")["members"] if m["id"] == "m1"))
+        after = self.state()
+        expected = before
+        next(row for row in expected["members"] if row["id"] == "m1")["lessonNote"] = note
+        self.assertEqual(expected, after)
+        cleared = save_member_note(self.path, "admin", {"memberId": "m1", "lessonNote": " "})
+        self.assertEqual("", next(row["lessonNote"] for row in cleared["members"] if row["id"] == "m1"))
+
+    def test_member_note_scope_and_validation(self):
+        initial = self.state()
+        for member, note, code in (
+            ("m3", "연습", 404), ("m999", "연습", 404), (12, "연습", 400),
+            ("m1", None, 400), ("m1", "가" * 121, 400),
+        ):
+            with self.subTest(member=member, code=code), self.assertRaises(ApiError) as error:
+                save_member_note(self.path, "coach-a", {"memberId": member, "lessonNote": note})
+            self.assertEqual(code, error.exception.status)
+        self.assertEqual(initial, self.state())
+        state = save_member_note(self.path, "coach-a", {"memberId": "m1", "lessonNote": "가" * 120})
+        self.assertEqual(120, len(state["members"][0]["lessonNote"]))
+
+    def test_member_note_migrates_legacy_db_once_without_reseeding(self):
+        path = self.path.with_name("old.db")
+        old = SCHEMA.replace(",\n    lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120)", "")
+        with closing(connect(path)) as conn, conn:
+            conn.executescript(old)
+            conn.execute("INSERT INTO metadata VALUES ('one_tennis_demo_schema','1')")
+            conn.execute("INSERT INTO members VALUES ('old1','가상회원','coach-a',7,'2027-01-01',1)")
+        initialize(path)
+        self.assertEqual("", get_state(path, "coach-a")["members"][0]["lessonNote"])
+        save_member_note(path, "coach-a", {"memberId": "old1", "lessonNote": "발리 연습"})
+        initialize(path)
+        [member] = get_state(path, "admin")["members"]
+        self.assertEqual(("old1", 7, "발리 연습", True),
+                         tuple(member[k] for k in ("id", "remaining", "lessonNote", "paid")))
+
     def test_concurrent_repeated_saves_charge_once(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(lambda _: self.change(request_payload(deducted=True)), range(12)))
@@ -202,6 +246,14 @@ class DemoTest(unittest.TestCase):
                            {"Content-Type": "application/json"})
         self.assertEqual(200, status)
         self.assertEqual(3, balance(json.loads(raw)))
+        status, raw = call("POST", "/api/member-note?role=coach-a",
+                           json.dumps({"memberId": "m1", "lessonNote": "발리 자세 연습"}),
+                           {"Content-Type": "application/json"})
+        self.assertEqual(200, status)
+        self.assertEqual("발리 자세 연습", json.loads(raw)["members"][0]["lessonNote"])
+        status, raw = call("GET", "/api/state?role=coach-a")
+        self.assertEqual(200, status)
+        self.assertEqual("발리 자세 연습", json.loads(raw)["members"][0]["lessonNote"])
 
 
 if __name__ == "__main__":
