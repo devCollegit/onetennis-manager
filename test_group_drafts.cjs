@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'),vm=require('node:vm');
-const src=fs.readFileSync(process.argv[2]||require('node:path').join(__dirname,'web','app.js'),'utf8');
+const input=fs.readFileSync(process.argv[2]||require('node:path').join(__dirname,'web','app.js'),'utf8');
+const src=input.startsWith('<!doctype html')?input.match(/<script>([\s\S]*?)<\/script>/i)[1]:input;
 class E {
  constructor(){this.events={};this.forms={};this.attrs={};}
  addEventListener(k,f){this.events[k]=f} setAttribute(k,v){this.attrs[k]=v} querySelector(){return {focus(){}}}
@@ -8,7 +9,8 @@ class E {
   for(const [_,dataset,body] of s.matchAll(/<form[^>]+data-attendance([^>]*)>([\s\S]*?)<\/form>/g)){
    const slotId=dataset.match(/data-slot="([^"]+)"/)[1];
    const memberId=dataset.match(/data-member="([^"]+)"/)[1];
-   const form={dataset:{slot:slotId,member:memberId},querySelector(){return {focus(){}}},classList:{toggle(){}},setAttribute(){},elements:Object.assign([{},{},{}],{status:{value:body.match(/<option value="([^"]+)" selected/)[1]},deducted:{checked:/name="deducted" checked/.test(body)}})};
+   const note={textContent:body.match(/<small class="draft-note"[^>]*>([\s\S]*?)<\/small>/)?.[1]||''};
+   const form={dataset:{slot:slotId,member:memberId},querySelector(k){return k==='.draft-note'?note:{focus(){}}},classList:{toggle(){}},setAttribute(){},elements:Object.assign([{},{},{}],{status:{value:body.match(/<option value="([^"]+)" selected/)[1]},deducted:{checked:/name="deducted" checked/.test(body)}})};
    form.closest=()=>form;
    for(const el of [form.elements.status,form.elements.deducted])el.closest=()=>form;
    this.forms[slotId+'/'+memberId]=form;
@@ -26,9 +28,17 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
  const slots=elems.slots;
  const a=slots.forms['s1/m1'],b=slots.forms['s1/m2'];
  assert.equal(b.elements.status.value,'pending');
+ const edit=(form,key,value)=>{const el=form.elements[key];el[key==='deducted'?'checked':'value']=value;slots.events.change({target:el});};
+ const note=form=>form.querySelector('.draft-note').textContent;
+ edit(a,'deducted',true);
+ assert.match(note(a),/출결을 먼저/);
  b.elements.status.value='absent';
  for(const event of ['input','change']) slots.events[event]?.({target:b.elements.status});
- a.elements.status.value='present';a.elements.deducted.checked=true;
+ assert.match(note(b),/저장 후 예상 잔여 2회/);
+ edit(a,'status','present');
+ assert.match(note(a),/저장 후 예상 잔여 3회/);
+ assert.match(note(b),/저장 후 예상 잔여 2회/);
+ assert.deepEqual(Object.keys(state),[]);
  await slots.events.submit({preventDefault(){},target:a});
  const after=slots.forms['s1/m2'].elements.status.value;
  const saved=JSON.parse(Object.values(state)[0]).slots.find(s=>s.id==='s1').members;
@@ -39,6 +49,7 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
  if(after==='absent'){
   assert.match(slots.innerHTML,/data-member="m2"[^]*?저장 전 변경/);
   const draft=slots.forms['s1/m2'];
+  assert.match(note(draft),/저장 후 예상 잔여 2회/);
   await slots.events.submit({preventDefault(){},target:draft});
   const data=JSON.parse(Object.values(state)[0]), rows=data.slots.find(s=>s.id==='s1').members;
   assert.equal(rows[0].status,'present');assert.equal(rows[0].deducted,true);
@@ -50,6 +61,32 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
   assert.match(elems.historyList.innerHTML,/가상회원 가람/);
   assert.match(elems.historyList.innerHTML,/1회 차감/);
   assert.match(elems.historyList.innerHTML,/가상회원 나래/);
+  const charge=slots.forms['s1/m1'];
+  edit(charge,'deducted',false);
+  assert.match(note(charge),/저장 후 예상 잔여 4회/);
+  edit(charge,'deducted',true);
+  assert.equal(note(charge),'');
+  const empty=slots.forms['s2/m4'];
+  edit(empty,'status','present');edit(empty,'deducted',true);
+  assert.match(note(empty),/잔여 0회 \(차감할 수 없음\)/);
+  assert.equal(JSON.parse(Object.values(state)[0]).members.find(m=>m.id==='m1').remaining,3);
+  // A correction draft must use the latest saved member balance after a different class saves.
+  edit(charge,'deducted',false);
+  assert.match(note(charge),/예상 잔여 4회/);
+  const pickDay=date=>elems.dates.events.click({target:{closest:()=>({dataset:{date}})}});
+  pickDay('2026-12-16');
+  const privateClass=slots.forms['s3/m1'];
+  edit(privateClass,'status','present');edit(privateClass,'deducted',true);
+  assert.match(note(privateClass),/예상 잔여 2회/);
+  await slots.events.submit({preventDefault(){},target:privateClass});
+  pickDay('2026-12-14');
+  const updated=slots.forms['s1/m1'];
+  assert.match(note(updated),/예상 잔여 3회/);
+  assert.equal(updated.elements.deducted.checked,false);
+  await slots.events.submit({preventDefault(){},target:updated});
+  const correction=JSON.parse(Object.values(state)[0]);
+  assert.equal(correction.members.find(m=>m.id==='m1').remaining,3);
+  assert.equal(correction.slots.find(s=>s.id==='s3').members[0].deducted,true);
   elems.role.value='coach-a';
   elems.role.events.change();
   await new Promise(r=>setImmediate(r));

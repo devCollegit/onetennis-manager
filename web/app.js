@@ -163,6 +163,13 @@ function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
 }
 function storedRow(data){return state?.slots.find(s=>s.id===data.slotId)?.members.find(m=>m.id===data.memberId);}
+function draftNote(saved,draft){
+ if(!draft)return "";
+ if(draft.deducted&&draft.status==="pending")return "저장 전 변경 · 차감하려면 출결을 먼저 선택하세요";
+ const next=saved.remaining+Number(saved.deducted)-Number(draft.deducted);
+ if(next<0)return "저장 전 변경 · 잔여 0회 (차감할 수 없음)";
+ return "저장 전 변경 · 저장 후 예상 잔여 "+next+"회";
+}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;}
 function clear(){ $("error").hidden=true;$("notice").textContent="";}
@@ -200,7 +207,7 @@ function render(){
  $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot"><div class="slot-head"><div><h3>'+esc(s.time)+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
    const draft=drafts.get(rowKey(s.id,m.id)), edit=draft??m;
-   return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite">'+(draft?'저장 전 변경':'')+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
+   return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite" aria-atomic="true">'+esc(draftNote(m,draft))+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
  }).join("")+'</article>').join("");
  $("memberList").innerHTML=state?.members?.length?state.members.map(m=>'<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div></article>').join(""):'<p class="empty">표시할 회원이 없습니다.</p>';
  const history=$("attendanceHistory"), list=$("historyList");
@@ -230,7 +237,7 @@ $("slots").addEventListener("change",e=>{
  const key=rowKey(data.slotId,data.memberId);
  const changed=data.status!==before.status||data.deducted!==before.deducted;
  if(changed)drafts.set(key,data);else drafts.delete(key);
- form.querySelector(".draft-note").textContent=changed?"저장 전 변경":"";
+ form.querySelector(".draft-note").textContent=draftNote(before,changed?data:null);
 });
 $("slots").addEventListener("submit",async e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;e.preventDefault();
