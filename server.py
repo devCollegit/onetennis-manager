@@ -3,17 +3,23 @@
 import argparse
 import json
 import re
+import secrets
 import sqlite3
+import time
 from contextlib import closing
 from datetime import datetime, timezone
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
 
 BASE = Path(__file__).resolve().parent
 ROLES = {"admin", "coach-a", "coach-b"}
 STATUSES = {"pending", "present", "absent", "member_cancel", "coach_cancel", "makeup"}
+SESSION_COOKIE = "onetennis_staff_demo"
+SESSION_SECONDS = 30 * 60
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS members (
@@ -243,7 +249,48 @@ def save_member_note(db, role, data):
         return make_state(conn, role)
 
 
-def make_handler(db, web_dir=None):
+class StaffDemo:
+    """Process-local synthetic codes and sessions; never use for actual staff accounts."""
+
+    def __init__(self, *, lifetime=SESSION_SECONDS, clock=time.monotonic):
+        self.codes = {role: secrets.token_urlsafe(24) for role in sorted(ROLES)}
+        self.sessions = {}
+        self.lifetime = lifetime
+        self.clock = clock
+        self.lock = Lock()
+
+    def login(self, data):
+        if not isinstance(data, dict) or set(data) != {"role", "code"}:
+            raise ApiError(400, "데모 역할과 접속 코드가 필요합니다.")
+        role, code = data["role"], data["code"]
+        if not isinstance(role, str) or role not in ROLES or not isinstance(code, str) or len(code) > 128:
+            raise ApiError(400, "데모 역할과 접속 코드를 확인해 주세요.")
+        code = code.strip()
+        with self.lock:
+            expected = self.codes.get(role)
+            if not expected or not secrets.compare_digest(expected.encode("ascii"), code.encode("utf-8", errors="replace")):
+                raise ApiError(401, "데모 접속 코드가 올바르지 않거나 이미 사용되었습니다.")
+            del self.codes[role]
+            token = secrets.token_urlsafe(32)
+            self.sessions[token] = (role, self.clock() + self.lifetime)
+            return role, token
+
+    def role_for(self, token):
+        with self.lock:
+            session = self.sessions.get(token)
+            if session is not None:
+                role, expires = session
+                if self.clock() < expires:
+                    return role
+                self.sessions.pop(token, None)
+        raise ApiError(401, "직원 로그인 체험에 접속해 주세요.")
+
+    def logout(self, token):
+        with self.lock:
+            self.sessions.pop(token, None)
+
+
+def make_handler(db, web_dir=None, *, staff_demo=None):
     web_dir = Path(web_dir) if web_dir is not None else BASE / "web"
     static_paths = {
         "/": ("index.html", "text/html; charset=utf-8"),
@@ -252,21 +299,41 @@ def make_handler(db, web_dir=None):
     }
 
     class Handler(BaseHTTPRequestHandler):
-        def send_body(self, status, mime, body):
+        def send_body(self, status, mime, body, cookie=None):
             self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if cookie is not None:
+                self.send_header("Set-Cookie", cookie)
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
-        def json_reply(self, status, data):
+        def json_reply(self, status, data, cookie=None):
             self.send_body(status, "application/json; charset=utf-8",
-                           json.dumps(data, ensure_ascii=False).encode("utf-8"))
+                           json.dumps(data, ensure_ascii=False).encode("utf-8"), cookie)
+
+        def session_token(self):
+            jar = SimpleCookie()
+            raw = self.headers.get("Cookie", "")
+            if len(raw) > 4096:
+                return None
+            try:
+                jar.load(raw)
+            except CookieError:
+                return None
+            value = jar.get(SESSION_COOKIE)
+            return value.value if value and re.fullmatch(r"[A-Za-z0-9_-]{43}", value.value) else None
+
+        def session_cookie(self, token):
+            return (f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; "
+                    f"Max-Age={staff_demo.lifetime if token else 0}")
 
         def get_role(self, query):
+            if staff_demo is not None:
+                return staff_demo.role_for(self.session_token())
             try:
                 params = parse_qs(query, keep_blank_values=True, max_num_fields=8)
             except ValueError:
@@ -276,15 +343,15 @@ def make_handler(db, web_dir=None):
                 raise ApiError(400, "데모 역할을 하나 지정해 주세요.")
             return validate_role(values[0])
 
-        def get_json(self):
+        def get_json(self, max_length=8192):
             if self.headers.get_content_type() != "application/json":
                 raise ApiError(415, "JSON 형식으로 보내 주세요.")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 raise ApiError(400, "요청 길이가 올바르지 않습니다.") from None
-            if not 1 <= length <= 8192:
-                raise ApiError(413 if length > 8192 else 400, "요청 길이가 올바르지 않습니다.")
+            if not 1 <= length <= max_length:
+                raise ApiError(413 if length > max_length else 400, "요청 길이가 올바르지 않습니다.")
             try:
                 return json.loads(self.rfile.read(length))
             except (ValueError, UnicodeError, RecursionError):
@@ -294,6 +361,12 @@ def make_handler(db, web_dir=None):
             super().setup()
             self.connection.settimeout(10)
 
+        def log_request(self, code="-", size="-"):
+            if staff_demo is None:
+                super().log_request(code, size)
+            else:
+                self.log_message("Staff demo request -> %s", code)
+
         def process_request_method(self, method):
             try:
                 if self.headers.get("Host") not in {
@@ -302,6 +375,17 @@ def make_handler(db, web_dir=None):
                 }:
                     raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
                 parsed = urlsplit(self.path)
+                auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
+                write_route = parsed.path in {"/api/attendance", "/api/member-note"}
+                if staff_demo is not None and self.server.server_address[0] != "127.0.0.1":
+                    raise ApiError(400, "직원 로그인 체험은 이 컴퓨터에서만 사용할 수 있습니다.")
+                if method == "POST" and (write_route or auth_route and staff_demo is not None):
+                    origin = self.headers.get("Origin")
+                    if origin and origin not in {
+                        f"http://127.0.0.1:{self.server.server_port}",
+                        f"http://localhost:{self.server.server_port}",
+                    }:
+                        raise ApiError(403, "다른 사이트에서 데모를 변경할 수 없습니다.")
                 if method == "GET" and parsed.path in static_paths:
                     filename, mime = static_paths[parsed.path]
                     try:
@@ -310,15 +394,20 @@ def make_handler(db, web_dir=None):
                         raise ApiError(404, "화면 파일을 찾을 수 없습니다.") from None
                     self.send_body(200, mime, body)
                     return
-                if method == "GET" and parsed.path == "/api/state":
+                if staff_demo is not None and method == "POST" and parsed.path == "/api/login":
+                    role, token = staff_demo.login(self.get_json(1024))
+                    self.json_reply(200, get_state(db, role), self.session_cookie(token))
+                    return
+                if staff_demo is not None and method == "POST" and parsed.path == "/api/logout":
+                    if self.get_json(1024) != {}:
+                        raise ApiError(400, "로그아웃 요청 형식을 확인해 주세요.")
+                    staff_demo.logout(self.session_token())
+                    self.json_reply(200, {"ok": True}, self.session_cookie(""))
+                    return
+                if method == "GET" and (parsed.path == "/api/state" or
+                                        staff_demo is not None and parsed.path == "/api/session"):
                     reply = get_state(db, self.get_role(parsed.query))
-                elif method == "POST" and parsed.path in {"/api/attendance", "/api/member-note"}:
-                    origin = self.headers.get("Origin")
-                    if origin and origin not in {
-                        f"http://127.0.0.1:{self.server.server_port}",
-                        f"http://localhost:{self.server.server_port}",
-                    }:
-                        raise ApiError(403, "다른 사이트에서 데모를 변경할 수 없습니다.")
+                elif method == "POST" and write_route:
                     save = save_attendance if parsed.path == "/api/attendance" else save_member_note
                     reply = save(db, self.get_role(parsed.query), self.get_json())
                 else:
@@ -345,10 +434,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--db", type=Path, default=BASE / "instance" / "demo.sqlite3")
+    parser.add_argument("--staff-demo", action="store_true",
+                        help="Enable a loopback-only staff sign-in rehearsal with synthetic data.")
     args = parser.parse_args()
     initialize(args.db)
-    with ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.db)) as server:
+    staff_demo = StaffDemo() if args.staff_demo else None
+    with ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.db, staff_demo=staff_demo)) as server:
         print(f"원테니스 로컬 데모: http://127.0.0.1:{server.server_port}", flush=True)
+        if staff_demo is not None:
+            print("가상 로그인용 1회 접속 코드 (실제 직원 계정이 아닙니다):", flush=True)
+            for role, code in staff_demo.codes.items():
+                print(f"  {role}: {code}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

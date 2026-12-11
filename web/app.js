@@ -168,6 +168,8 @@ if(typeof document!=="undefined"){
 const browserMode=document.documentElement.dataset.mode==="browser";
 const $=id=>document.getElementById(id);
 const role=$("role");
+const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
+let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
 const drafts=new Map();
 let memberEdit=null;
@@ -200,11 +202,85 @@ async function request(kind,body){
     const updated=kind==="member-note"?applyMemberNote(data,selected,body):applyAttendance(data,selected,body); toBrowser(data); return updated;
   }
   const options=body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"};
-  const res=await fetch("api/"+kind+"?role="+encodeURIComponent(selected),options);
+  const res=await fetch("api/"+kind+(staffMode?"":"?role="+encodeURIComponent(selected)),options);
+  if(staffMode&&res.status===401){
+    lockStaff("세션이 만료됐습니다. 다시 로그인해 주세요.");
+    throw new Error("세션이 만료됐습니다. 다시 로그인해 주세요.");
+  }
   let data;
   try{data=await res.json();}catch{throw new Error("데모 서버 응답을 읽지 못했습니다.");}
   if(!res.ok) throw new Error(data.error||"저장하지 못했습니다.");
   return data;
+}
+function show(id,visible){const node=$(id);if(node)node.hidden=!visible;}
+function showLocalStaff(){
+ staffMode=true;show("demoRole",false);
+ const banner=$("demoNote");
+ if(banner)banner.textContent="가상 데이터 전용 · 이 컴퓨터에서만 쓰는 직원 로그인 시범입니다.";
+ $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
+}
+function lockStaff(message="",canSignIn=true){
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;drafts.clear();
+ if($("memberSearch"))$("memberSearch").value="";
+ show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
+ if($("staffIdentity"))$("staffIdentity").textContent="";
+ if($("staffCode"))$("staffCode").value="";
+ render();clear();
+ if(message)stateError(new Error(message));
+}
+function acceptStaff(data){
+ if(!data||!Object.hasOwn(COACH,data.role)||!Array.isArray(data.slots)||!Array.isArray(data.members))throw new Error("직원 화면을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+ showLocalStaff();state=data;role.value=data.role;
+ if($("staffIdentity"))$("staffIdentity").textContent=COACH[data.role]+" 체험 로그인";
+ show("workArea",true);show("staffBar",true);show("staffGate",false);show("staffRetry",false);
+ clear();switchView("schedule");
+}
+async function checkStaff(){
+ if(staffChecking||busy)return;
+ staffChecking=true;
+ lockStaff("",false);show("staffRetry",false);
+ try{
+  const res=await fetch("api/session",{cache:"no-store"});
+  if(res.status===404){
+   staffMode=false;show("staffGate",false);show("staffBar",false);show("demoRole",true);show("workArea",true);
+   if($("demoNote"))$("demoNote").textContent="가상 데이터 전용. 역할 선택은 로그인이 아닙니다. 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.";
+   $("modeLabel").textContent="SQLite 가상 데이터에 저장합니다. 역할 선택은 실제 로그인 기능이 아닙니다.";
+   await refresh();
+  }else if(res.status===401)lockStaff();
+  else if(res.ok)acceptStaff(await res.json());
+  else lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);
+ }catch{lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);}
+ finally{staffChecking=false;}
+}
+if(staffFeature){
+ staffSignIn.addEventListener("submit",async e=>{
+  e.preventDefault();if(busy||staffChecking)return;clear();
+  const code=$("staffCode"), loginRole=$("staffRole");
+  if(!code.value)return;
+  busy=true;
+  const data={role:loginRole.value,code:code.value};
+  code.value="";
+  for(const control of Array.from(staffSignIn.elements??[]))control.disabled=true;
+  try{
+   const res=await fetch("api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+   if(!res.ok)throw new Error(res.status===429?"시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.":"체험 계정이나 코드가 맞지 않거나 로그인할 수 없습니다.");
+   acceptStaff(await res.json());
+  }catch(err){stateError(err);}
+  finally{busy=false;for(const control of Array.from(staffSignIn.elements??[]))control.disabled=false;}
+ });
+ $("staffSignOut")?.addEventListener("click",async()=>{
+  if(busy||staffChecking||!state)return;
+  if((memberEdit||drafts.size)&&!window.confirm("저장하지 않은 출결이나 레슨 메모를 버리고 로그아웃할까요?"))return;
+  busy=true;clear();
+  try{
+   const res=await fetch("api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+   if(!res.ok&&res.status!==401)throw new Error("서버에서 로그아웃을 확인하지 못했습니다. 다시 시도해 주세요.");
+   lockStaff();
+   $("notice").textContent="로그아웃했습니다.";
+  }catch(err){stateError(err);}
+  finally{busy=false;}
+ });
+ $("staffRetry")?.addEventListener("click",checkStaff);
 }
 function switchView(v){
   view=v;
@@ -254,7 +330,7 @@ async function refresh(){
  catch(e){if(rev===revision){$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
 }
 role.addEventListener("change",()=>{
- if(busy||memberEdit){
+ if(staffMode||busy||memberEdit){
   if(state)role.value=state.role;
   if(memberEdit)stateError(new Error("레슨 메모를 저장하거나 편집을 취소한 뒤 역할을 바꿔 주세요."));
   return;
@@ -322,5 +398,5 @@ if(browserMode){
    drafts.clear();memberEdit=null;toBrowser(seed());refresh();
  });
 }
-refresh();
+if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 }

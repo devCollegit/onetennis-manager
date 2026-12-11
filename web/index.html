@@ -1,11 +1,19 @@
 <!doctype html><html lang="ko" data-mode="server"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>원테니스 매니저 · 체험판</title><meta name="description" content="가상 회원으로 시간표와 출결, 수강권 흐름을 확인하는 원테니스 체험판"><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head>
-<body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true">◒</span><div><strong>원테니스 매니저</strong><small>ONETENNIS ACADEMY</small></div></div><label class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
+<body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true">◒</span><div><strong>원테니스 매니저</strong><small>ONETENNIS ACADEMY</small></div></div><div id="staffBar" class="staff-bar" hidden><strong id="staffIdentity"></strong><button type="button" id="staffSignOut" class="secondary">로그아웃</button></div><label id="demoRole" class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
 <main class="shell"><section class="hero" aria-labelledby="heading"><div><p class="overline">시범 운영 화면</p><h1 id="heading">오늘 레슨을 정리하세요</h1><p>출결을 남기고, 수강권 차감은 확인한 뒤 별도로 기록합니다.</p></div><svg viewBox="0 0 160 105" aria-hidden="true"><g fill="none" stroke="currentColor"><rect x="6" y="6" width="148" height="93" rx="2"/><path d="M6 18h148M6 87h148M80 6v93M38 18v69m84-69v69M38 52h84"/></g><circle cx="105" cy="59" r="6" fill="#cdeb92"/></svg></section>
-<p class="banner" id="demoNote"><strong>가상 데이터 전용. 역할 선택은 로그인이 아닙니다.</strong> 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.</p>
+<p class="banner" id="demoNote"><strong>가상 데이터 전용. 역할 선택은 로그인이 아닙니다.</strong> 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.</p><div id="error" class="error" role="alert" hidden></div><p id="notice" class="notice" role="status" aria-live="polite"></p><section id="staffGate" class="staff-panel" hidden aria-labelledby="staffGateHeading">
+<h2 id="staffGateHeading">직원 체험 로그인</h2>
+<p id="staffGateHelp">로컬 실행 화면에 표시된 일회용 코드로 로그인하세요. 실제 직원 정보나 비밀번호를 입력하지 마세요.</p>
+<form id="staffSignIn" aria-describedby="staffGateHelp" hidden>
+<label for="staffRole">체험 계정</label><select name="role" id="staffRole"><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option><option value="admin">운영자</option></select>
+<label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="password" autocomplete="off" required>
+<button type="submit" class="save">로그인</button>
+</form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>
+</section><div id="workArea" hidden>
 <nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button></nav>
-<div id="error" class="error" role="alert" hidden></div><p id="notice" class="notice" role="status" aria-live="polite"></p>
+
 <section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 시범 주간</p></div></div><div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
 <section id="members" hidden aria-labelledby="membersHeading"><div class="rowhead"><div><h2 id="membersHeading">회원·수강권</h2><p id="memberScope" aria-live="polite">표시 범위를 불러오는 중입니다.</p></div></div><div class="member-search"><label for="memberSearch">회원 이름 검색</label><input id="memberSearch" type="search" placeholder="가상 회원 이름을 입력하세요"></div><div id="memberList" class="members"></div></section>
 <section id="attendanceHistory" hidden aria-labelledby="historyHeading"><div class="rowhead"><div><h2 id="historyHeading">최근 출결·차감 변경</h2><p>운영자 체험 역할에서만 최근 20건을 볼 수 있습니다.</p></div></div><div id="historyList"></div></section>
-<noscript>시간표와 출결을 보려면 브라우저에서 JavaScript를 켜 주세요.</noscript>
+</div><noscript>시간표와 출결을 보려면 브라우저에서 JavaScript를 켜 주세요.</noscript>
 </main><footer class="shell foot"><span>원테니스 매니저</span><button id="reset" type="button" class="quiet" hidden>가상 데이터 초기화</button><span id="modeLabel"></span></footer></body></html>
