@@ -6,7 +6,6 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 .tabs{display:flex;gap:.6rem;border-bottom:1px solid var(--line);margin-bottom:20px}.tabs button{border:0;border-bottom:3px solid transparent;background:transparent;padding:.7rem .85rem .65rem;font-weight:740;min-height:44px;color:var(--muted)}.tabs button[aria-pressed="true"]{border-bottom-color:var(--green);color:var(--green)}h2,h3,p{margin-top:0}.rowhead h2{margin-bottom:.1rem;font-size:1.5rem;letter-spacing:-.035em}.rowhead p{margin-bottom:15px;color:var(--muted);font-size:.9rem}.dates{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.dates button{padding:.54rem .2rem;border:1px solid var(--line);border-radius:.55rem;background:white;color:var(--green);font-size:.88rem;min-height:47px;font-weight:750}.dates button[aria-pressed="true"]{background:var(--green);color:#fff;border-color:var(--green)}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.metric{padding:.55rem .75rem;border-radius:.5rem;background:var(--soft);font-size:.84rem;color:var(--muted)}.metric strong{display:block;color:var(--green);font-size:1.1rem}.slots,.members{display:grid;gap:13px}.slot,.member{background:white;border:1px solid var(--line);border-radius:12px}.slot{padding:17px}.slot-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.slot-head h3{margin:0;font-size:1.18rem}.slot-head p{margin:1px 0 0;color:var(--muted);font-size:.89rem}.pill{display:inline-block;border-radius:999px;background:var(--soft);padding:.28rem .65rem;font-size:.82rem;font-weight:750;color:var(--green);white-space:nowrap}.person{display:grid;grid-template-columns:minmax(160px,1fr) minmax(122px,auto) minmax(140px,auto) auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0 0;margin-top:10px}.person p,.member p{margin:0;color:var(--muted);font-size:.9rem}.person label{display:flex;align-items:center;gap:.32rem;font-size:.86rem}.person input{width:19px;height:19px;accent-color:var(--green)}.save{background:var(--green);border:1px solid var(--green);border-radius:.45rem;color:#fff;min-height:44px;padding:.35rem .75rem;font-weight:750}.member{padding:14px 16px;display:grid;gap:.35rem;grid-template-columns:1fr auto;align-items:center}.member-data{display:flex;flex-wrap:wrap;gap:.42rem;justify-content:flex-end}.empty{padding:1rem;color:var(--muted);border:1px dashed #a3bbae;border-radius:10px}.error{background:#fff0ec;color:#872a19;padding:.55rem .8rem;border-radius:.5rem;margin-bottom:12px}.notice{font-size:.92rem;color:var(--green);margin:0 0 10px}.notice:empty{display:none}.foot{border-top:1px solid var(--line);margin-top:25px;padding-block:12px 25px;color:var(--muted);font-size:.84rem;display:flex;flex-wrap:wrap;gap:.6rem 1rem}.quiet{color:var(--green);background:none;border:0;text-decoration:underline;min-height:32px;padding:0}
 @media(max-width:690px){.person{grid-template-columns:1fr 1fr}.person>div:first-child{grid-column:1/-1}.person label{grid-column:1/2}.save{grid-column:2/3}.hero svg{position:absolute;z-index:-1;width:125px;opacity:.22;right:-22px;bottom:-10px}}
 @media(max-width:390px){.shell{width:calc(100% - 24px)}.role{gap:0;flex-direction:column;align-items:flex-start}.head{min-height:80px}.dates{gap:4px}.dates button{font-size:.78rem}.member{grid-template-columns:1fr}.member-data{justify-content:flex-start}.slot{padding:12px}}
-
 </style></head>
 <body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true">◒</span><div><strong>원테니스 매니저</strong><small>ONETENNIS ACADEMY</small></div></div><label class="role" for="role">체험 역할<select id="role"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
 <main class="shell"><section class="hero" aria-labelledby="heading"><div><p class="overline">시범 운영 화면</p><h1 id="heading">오늘 레슨을 정리하세요</h1><p>출결을 남기고, 수강권 차감은 확인한 뒤 별도로 기록합니다.</p></div><svg viewBox="0 0 160 105" aria-hidden="true"><g fill="none" stroke="currentColor"><rect x="6" y="6" width="148" height="93" rx="2"/><path d="M6 18h148M6 87h148M80 6v93M38 18v69m84-69v69M38 52h84"/></g><circle cx="105" cy="59" r="6" fill="#cdeb92"/></svg></section>
@@ -16,7 +15,8 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 <section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 시범 주간</p></div></div><div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
 <section id="members" hidden><div class="rowhead"><div><h2>회원·수강권</h2><p>결제 여부는 운영자 체험 역할에서만 표시합니다.</p></div></div><div id="memberList" class="members"></div></section>
 <noscript>시간표와 출결을 보려면 브라우저에서 JavaScript를 켜 주세요.</noscript>
-</main><footer class="shell foot"><span>원테니스 매니저</span><button id="reset" type="button" class="quiet" hidden>가상 데이터 초기화</button><span id="modeLabel"></span></footer><script>
+</main><footer class="shell foot"><span>원테니스 매니저</span><button id="reset" type="button" class="quiet" hidden>가상 데이터 초기화</button><span id="modeLabel"></span></footer>
+<script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
 const COACH={"coach-a":"코치 A","coach-b":"코치 B",admin:"운영자"};
@@ -171,6 +171,12 @@ const browserMode=document.documentElement.dataset.mode==="browser";
 const $=id=>document.getElementById(id);
 const role=$("role");
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
+const drafts=new Map();
+const rowKey=(slot,member)=>JSON.stringify([slot,member]);
+function readRow(form){
+ return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
+}
+function storedRow(data){return state?.slots.find(s=>s.id===data.slotId)?.members.find(m=>m.id===data.memberId);}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;}
 function clear(){ $("error").hidden=true;$("notice").textContent="";}
@@ -207,7 +213,8 @@ function render(){
  $("metrics").innerHTML=[["수업",active.length],["미기록",stats.filter(m=>m.status==="pending").length],["차감 처리",stats.filter(m=>m.deducted).length]].map(([a,b])=>'<div class="metric">'+a+'<strong>'+b+'건</strong></div>').join("");
  $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot"><div class="slot-head"><div><h3>'+esc(s.time)+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
-   return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===m.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(m.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
+   const draft=drafts.get(rowKey(s.id,m.id)), edit=draft??m;
+   return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite">'+(draft?'저장 전 변경':'')+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
  }).join("")+'</article>').join("");
  $("memberList").innerHTML=state?.members?.length?state.members.map(m=>'<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div></article>').join(""):'<p class="empty">표시할 회원이 없습니다.</p>';
 }
@@ -216,19 +223,27 @@ async function refresh(){
  try{const data=await request("state");if(rev!==revision)return;state=data;render();}
  catch(e){if(rev===revision){$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
 }
-role.addEventListener("change",refresh);
+role.addEventListener("change",()=>{drafts.clear();refresh();});
 document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-view]");if(b)switchView(b.dataset.view);});
 $("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]").focus();}});
+$("slots").addEventListener("change",e=>{
+ const form=e.target.closest("[data-attendance]");if(!form)return;
+ const data=readRow(form), before=storedRow(data);
+ if(!before)return;
+ const key=rowKey(data.slotId,data.memberId);
+ const changed=data.status!==before.status||data.deducted!==before.deducted;
+ if(changed)drafts.set(key,data);else drafts.delete(key);
+ form.querySelector(".draft-note").textContent=changed?"저장 전 변경":"";
+});
 $("slots").addEventListener("submit",async e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;e.preventDefault();
  if(busy)return;
- const data={slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
- const before=state?.slots?.find(s=>s.id===data.slotId)?.members.find(m=>m.id===data.memberId);
+ const data=readRow(form), before=storedRow(data);
  clear();
  if(data.deducted&&data.status==="pending"){stateError(new Error("먼저 출결을 선택해 주세요."));return;}
  busy=true;role.disabled=true;
  for(const control of form.elements)control.disabled=true;
- try{state=await request("attendance",data);render();$("notice").textContent=before?.deducted&&!data.deducted?"저장했습니다. 이전 차감 1회를 되돌렸습니다.":data.deducted&&!before?.deducted?"출결을 저장하고 수강권 1회를 차감했습니다.":"출결을 저장했습니다."; }
+ try{state=await request("attendance",data);drafts.delete(rowKey(data.slotId,data.memberId));render();$("notice").textContent=before?.deducted&&!data.deducted?"저장했습니다. 이전 차감 1회를 되돌렸습니다.":data.deducted&&!before?.deducted?"출결을 저장하고 수강권 1회를 차감했습니다.":"출결을 저장했습니다."; }
  catch(e){stateError(e);for(const control of form.elements)control.disabled=false;}
  finally{busy=false;role.disabled=false;}
 });
@@ -236,10 +251,9 @@ $("modeLabel").textContent=browserMode?"저장은 지금 사용 중인 브라우
 if(browserMode){
  $("reset").hidden=false;$("reset").addEventListener("click",()=>{
    if(busy||!window.confirm("이 브라우저의 가상 출결을 초기화할까요?"))return;
-   toBrowser(seed());refresh();
+   drafts.clear();toBrowser(seed());refresh();
  });
 }
 refresh();
 }
-
 </script></body></html>

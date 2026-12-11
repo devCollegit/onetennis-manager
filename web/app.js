@@ -152,6 +152,12 @@ const browserMode=document.documentElement.dataset.mode==="browser";
 const $=id=>document.getElementById(id);
 const role=$("role");
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
+const drafts=new Map();
+const rowKey=(slot,member)=>JSON.stringify([slot,member]);
+function readRow(form){
+ return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
+}
+function storedRow(data){return state?.slots.find(s=>s.id===data.slotId)?.members.find(m=>m.id===data.memberId);}
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;}
 function clear(){ $("error").hidden=true;$("notice").textContent="";}
@@ -188,7 +194,8 @@ function render(){
  $("metrics").innerHTML=[["수업",active.length],["미기록",stats.filter(m=>m.status==="pending").length],["차감 처리",stats.filter(m=>m.deducted).length]].map(([a,b])=>'<div class="metric">'+a+'<strong>'+b+'건</strong></div>').join("");
  $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot"><div class="slot-head"><div><h3>'+esc(s.time)+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
-   return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===m.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(m.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
+   const draft=drafts.get(rowKey(s.id,m.id)), edit=draft??m;
+   return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite">'+(draft?'저장 전 변경':'')+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
  }).join("")+'</article>').join("");
  $("memberList").innerHTML=state?.members?.length?state.members.map(m=>'<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div></article>').join(""):'<p class="empty">표시할 회원이 없습니다.</p>';
 }
@@ -197,19 +204,27 @@ async function refresh(){
  try{const data=await request("state");if(rev!==revision)return;state=data;render();}
  catch(e){if(rev===revision){$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
 }
-role.addEventListener("change",refresh);
+role.addEventListener("change",()=>{drafts.clear();refresh();});
 document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-view]");if(b)switchView(b.dataset.view);});
 $("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]").focus();}});
+$("slots").addEventListener("change",e=>{
+ const form=e.target.closest("[data-attendance]");if(!form)return;
+ const data=readRow(form), before=storedRow(data);
+ if(!before)return;
+ const key=rowKey(data.slotId,data.memberId);
+ const changed=data.status!==before.status||data.deducted!==before.deducted;
+ if(changed)drafts.set(key,data);else drafts.delete(key);
+ form.querySelector(".draft-note").textContent=changed?"저장 전 변경":"";
+});
 $("slots").addEventListener("submit",async e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;e.preventDefault();
  if(busy)return;
- const data={slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
- const before=state?.slots?.find(s=>s.id===data.slotId)?.members.find(m=>m.id===data.memberId);
+ const data=readRow(form), before=storedRow(data);
  clear();
  if(data.deducted&&data.status==="pending"){stateError(new Error("먼저 출결을 선택해 주세요."));return;}
  busy=true;role.disabled=true;
  for(const control of form.elements)control.disabled=true;
- try{state=await request("attendance",data);render();$("notice").textContent=before?.deducted&&!data.deducted?"저장했습니다. 이전 차감 1회를 되돌렸습니다.":data.deducted&&!before?.deducted?"출결을 저장하고 수강권 1회를 차감했습니다.":"출결을 저장했습니다."; }
+ try{state=await request("attendance",data);drafts.delete(rowKey(data.slotId,data.memberId));render();$("notice").textContent=before?.deducted&&!data.deducted?"저장했습니다. 이전 차감 1회를 되돌렸습니다.":data.deducted&&!before?.deducted?"출결을 저장하고 수강권 1회를 차감했습니다.":"출결을 저장했습니다."; }
  catch(e){stateError(e);for(const control of form.elements)control.disabled=false;}
  finally{busy=false;role.disabled=false;}
 });
@@ -217,7 +232,7 @@ $("modeLabel").textContent=browserMode?"저장은 지금 사용 중인 브라우
 if(browserMode){
  $("reset").hidden=false;$("reset").addEventListener("click",()=>{
    if(busy||!window.confirm("이 브라우저의 가상 출결을 초기화할까요?"))return;
-   toBrowser(seed());refresh();
+   drafts.clear();toBrowser(seed());refresh();
  });
 }
 refresh();
