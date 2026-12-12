@@ -4,14 +4,14 @@ const {scope,seed}=require("./web/app.js");
 class Element {
  constructor(){this.events={};this.hidden=false;this.innerHTML="";this.textContent="";this.value="";this.elements=[];}
  addEventListener(k,fn){this.events[k]=fn;}
- replaceChildren(){this.innerHTML="";} querySelectorAll(){return [];} setAttribute(){} querySelector(){return {focus(){}};}
+ replaceChildren(){this.innerHTML="";} querySelectorAll(){return [];} setAttribute(){} focus(){} querySelector(){return {focus(){}};}
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a"}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
- const calls=[];let noteExpires=false;
+ const calls=[];let noteExpires=false, finishPreview;
  const answer=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
  const fetch=async(url,opt)=>{
   calls.push([url,opt]);
@@ -20,6 +20,10 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
   if(url==="api/logout")return answer(204,null);
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
+  if(url==="api/import-preview")return new Promise(resolve=>{finishPreview=()=>resolve(answer(200,{summary:{valid:0,duplicate:1,invalid:1},rows:[
+   {line:2,id:"m1",name:"가상회원 가람",status:"duplicate",issues:["existing_id"]},
+   {line:3,id:"bad",name:"",status:"invalid",issues:["required"]},
+  ]}));});
   if(url==="api/week-preview")return answer(200,{weekStart:"2026-12-21",weekEnd:"2026-12-25",entries:[
    {id:"preview-1",date:"2026-12-21",time:"18:00",duration:40,court:"1코트",coach:"coach-a",title:"입문 그룹 레슨",conflicts:[{resource:"court",otherId:"preview-2"}]},
    {id:"preview-2",date:"2026-12-21",time:"18:20",duration:20,court:"1코트",coach:"coach-a",title:"겹침 예시",conflicts:[{resource:"court",otherId:"preview-1"}]},
@@ -32,7 +36,7 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
  };
  const document={documentElement:{dataset:{mode}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[]};
  vm.runInNewContext(app,{document,fetch,localStorage:{getItem:()=>null,setItem(){}},window:{confirm:()=>true}});
- return {ui,calls,beginExpiry(){noteExpires=true;}};
+ return {ui,calls,finishPreview(){finishPreview();},beginExpiry(){noteExpires=true;}};
 }
 const submit={preventDefault(){}};
 (async()=>{
@@ -94,6 +98,27 @@ const submit={preventDefault(){}};
  await owner.ui.weekPreviewToggle.events.click();
  assert.equal(owner.ui.weekPreview.hidden,true);
  assert.equal(owner.ui.weekPreviewRows.innerHTML,"");
+ assert.equal(standalone.ui.importPreviewTab.hidden,true);
+ assert.equal(legacy.ui.importPreviewTab.hidden,true);
+ assert.equal(session.ui.importPreviewTab.hidden,true);
+ assert.equal(owner.ui.importPreviewTab.hidden,false);
+ staffView(owner.ui,"import-preview");
+ assert.equal(owner.ui.importPreview.hidden,false);
+ let importRun=owner.ui.importPreviewRun.events.click();
+ assert.equal(owner.calls.at(-1)[0],"api/import-preview");
+ assert.equal(owner.calls.at(-1)[1].method,undefined);
+ assert.equal(owner.ui.importPreviewRun.disabled,true);
+ owner.ui.importPreviewClear.events.click();
+ owner.finishPreview();await importRun;
+ assert.equal(owner.ui.importPreviewRows.innerHTML,"");
+ importRun=owner.ui.importPreviewRun.events.click();
+ owner.finishPreview();await importRun;
+ assert.match(owner.ui.importPreviewStatus.textContent,/중복 1건 · 오류 1건/);
+ assert.match(owner.ui.importPreviewRows.innerHTML,/기존 회원과 같은 번호/);
+ assert.match(owner.ui.importPreviewRows.innerHTML,/필수 값 누락/);
+ staffView(owner.ui,"schedule");
+ assert.equal(owner.ui.importPreview.hidden,true);
+ assert.equal(owner.ui.importPreviewRows.innerHTML,"");
  staffView(owner.ui,"staff-access");await tick();
  assert.equal(owner.ui.staffAccess.hidden,false);assert.equal(owner.ui.attendanceHistory.hidden,true);
  assert.match(owner.ui.staffAccessControls.innerHTML,/코치 A/);assert.match(owner.ui.staffAccessAudit.innerHTML,/가람 담당 변경: 코치 A → 코치 B/);

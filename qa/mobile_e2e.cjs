@@ -150,7 +150,7 @@ async function runCase(browser, width) {
   }
 }
 
-async function runWeekCase(browser, width) {
+async function runOperatorPreviewCase(browser, width) {
   const server = await startServer();
   const contexts = [];
   try {
@@ -192,10 +192,23 @@ async function runWeekCase(browser, width) {
     assert.equal(await persisted.locator('b').textContent(),'4');
     assert.equal(await persisted.locator('select').inputValue(),'pending');
     assert.deepEqual(requests,[['GET','/api/week-preview']]);
+    await admin.getByRole('button',{name:'이관 미리보기',exact:true}).tap();
+    const importer = admin.locator('#importPreview');
+    assert.equal(await importer.locator('input,form').count(),0);
+    await importer.getByRole('button',{name:'가상 CSV 검사',exact:true}).tap();
+    await importer.getByText('정상 2건 · 중복 3건 · 오류 2건',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await importer.locator('.import-preview-row').count(),7);
+    assert.match(await importer.textContent(),/기존 회원과 같은 번호/);
+    assert.match(await importer.textContent(),/필수 값 누락/);
+    await noHorizontalOverflow(admin,width,'CSV preview');
+    await importer.getByRole('button',{name:'검사 취소',exact:true}).tap();
+    assert.equal(await importer.locator('.import-preview-row').count(),0);
+    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview']]);
     const coach = await login('coach-a',server.coachCode);
     assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
     assert.ok(await coach.locator('#weekPreview').isHidden());
-    console.log(`${width}px PASS: operator-only read-only next-week preview, conflict badges and no overflow.`);
+    assert.ok(await coach.locator('#importPreviewTab').isHidden());
+    console.log(`${width}px PASS: operator-only read-only week/CSV previews, duplicate and conflict reasons, no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }
@@ -209,7 +222,7 @@ async function runWeekCase(browser, width) {
     browser = await chromium.launch(executablePath ? { executablePath } : {});
     for (const width of [320, 390]) {
       await runCase(browser, width);
-      await runWeekCase(browser, width);
+      await runOperatorPreviewCase(browser, width);
     }
   } finally {
     await browser?.close();

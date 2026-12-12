@@ -23,3 +23,6 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 .week-preview-list>li span{font-size:.86rem;color:var(--muted)}
 .week-conflicts{margin:.2rem 0 0;padding:.3rem .4rem .3rem 1.5rem;background:#fff4e4;color:#643b07;font-size:.86rem;border-radius:5px}
 #schedule>.rowhead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 10px}#weekPreviewToggle{margin-bottom:12px}
+
+.import-status{margin:12px 0;color:var(--ink);font-weight:750}
+.import-preview-row small{color:#643b07;font-size:.85rem}

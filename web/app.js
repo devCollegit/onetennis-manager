@@ -174,6 +174,7 @@ let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memo
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
+let importPhase="idle", importData=null, importEpoch=0;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -221,7 +222,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -378,10 +379,54 @@ $("weekPreviewToggle")?.addEventListener("click",async()=>{
  }
  renderWeekPreview();
 });
+function closeImportPreview(){
+ importEpoch++;importPhase="idle";importData=null;
+}
+function renderImportPreview(){
+ const run=$("importPreviewRun"), rows=$("importPreviewRows"), status=$("importPreviewStatus");
+ if(!run||!rows||!status)return;
+ const allowed=canManageStaff(), visible=allowed&&view==="import-preview";
+ show("importPreviewTab",allowed);show("importPreview",visible);
+ show("importPreviewClear",visible&&importPhase!=="idle");
+ run.disabled=visible&&importPhase==="loading";
+ if(!visible||importPhase==="idle"){status.textContent="";rows.replaceChildren();return;}
+ if(importPhase!=="done"){
+  status.textContent=importPhase==="loading"?"가상 CSV를 검사하는 중입니다.":"검사를 마치지 못했습니다. 다시 시도해 주세요.";
+  rows.replaceChildren();return;
+ }
+ const {summary,rows:items}=importData;
+ status.textContent="정상 "+summary.valid+"건 · 중복 "+summary.duplicate+"건 · 오류 "+summary.invalid+"건";
+ const labels={valid:"정상",duplicate:"중복",invalid:"오류"};
+ const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",remaining:"잔여 횟수는 0 이상의 정수여야 함",renewal_date:"갱신일 형식 또는 날짜 오류",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
+ rows.innerHTML='<ol class="week-preview-list">'+items.map(row=>{
+   const note=row.issues.map(k=>issues[k]||"확인이 필요한 값").join(" · ");
+   return '<li class="import-preview-row"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+esc(row.id||"회원 번호 없음")+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
+    (note?'<small>'+esc(note)+'</small>':'')+'</li>';
+  }).join("")+'</ol>';
+}
+$("importPreviewRun")?.addEventListener("click",async()=>{
+ if(!canManageStaff()||view!=="import-preview"||busy||importPhase==="loading")return;
+ const epoch=++importEpoch;importPhase="loading";importData=null;renderImportPreview();
+ try{
+  const data=await request("import-preview");
+  if(epoch!==importEpoch||!canManageStaff()||view!=="import-preview")return;
+  if(!Array.isArray(data?.rows)||!data.summary)throw new Error("검사 결과를 읽지 못했습니다.");
+  importData=data;importPhase="done";
+ }catch{
+  if(epoch!==importEpoch)return;
+  importPhase="error";
+ }
+ renderImportPreview();
+});
+$("importPreviewClear")?.addEventListener("click",()=>{
+ if(!canManageStaff()||view!=="import-preview")return;
+ closeImportPreview();renderImportPreview();$("importPreviewRun")?.focus();
+});
 function switchView(v){
-  if(v==="staff-access"&&!canManageStaff())return;
+  if((v==="staff-access"||v==="import-preview")&&!canManageStaff())return;
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   if(v!=="schedule")closeWeekPreview();
+  if(v!=="import-preview")closeImportPreview();
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
@@ -423,6 +468,7 @@ function render(){
  renderMembers();
  renderStaffAccess();
  renderWeekPreview();
+ renderImportPreview();
  const history=$("attendanceHistory"), list=$("historyList");
  if(history&&list){
   history.hidden=view!=="schedule"||!Array.isArray(state?.history);

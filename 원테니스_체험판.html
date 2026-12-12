@@ -24,6 +24,9 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 .week-preview-list>li span{font-size:.86rem;color:var(--muted)}
 .week-conflicts{margin:.2rem 0 0;padding:.3rem .4rem .3rem 1.5rem;background:#fff4e4;color:#643b07;font-size:.86rem;border-radius:5px}
 #schedule>.rowhead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 10px}#weekPreviewToggle{margin-bottom:12px}
+
+.import-status{margin:12px 0;color:var(--ink);font-weight:750}
+.import-preview-row small{color:#643b07;font-size:.85rem}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
@@ -201,6 +204,7 @@ let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memo
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
+let importPhase="idle", importData=null, importEpoch=0;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -248,7 +252,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -405,10 +409,54 @@ $("weekPreviewToggle")?.addEventListener("click",async()=>{
  }
  renderWeekPreview();
 });
+function closeImportPreview(){
+ importEpoch++;importPhase="idle";importData=null;
+}
+function renderImportPreview(){
+ const run=$("importPreviewRun"), rows=$("importPreviewRows"), status=$("importPreviewStatus");
+ if(!run||!rows||!status)return;
+ const allowed=canManageStaff(), visible=allowed&&view==="import-preview";
+ show("importPreviewTab",allowed);show("importPreview",visible);
+ show("importPreviewClear",visible&&importPhase!=="idle");
+ run.disabled=visible&&importPhase==="loading";
+ if(!visible||importPhase==="idle"){status.textContent="";rows.replaceChildren();return;}
+ if(importPhase!=="done"){
+  status.textContent=importPhase==="loading"?"가상 CSV를 검사하는 중입니다.":"검사를 마치지 못했습니다. 다시 시도해 주세요.";
+  rows.replaceChildren();return;
+ }
+ const {summary,rows:items}=importData;
+ status.textContent="정상 "+summary.valid+"건 · 중복 "+summary.duplicate+"건 · 오류 "+summary.invalid+"건";
+ const labels={valid:"정상",duplicate:"중복",invalid:"오류"};
+ const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",remaining:"잔여 횟수는 0 이상의 정수여야 함",renewal_date:"갱신일 형식 또는 날짜 오류",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
+ rows.innerHTML='<ol class="week-preview-list">'+items.map(row=>{
+   const note=row.issues.map(k=>issues[k]||"확인이 필요한 값").join(" · ");
+   return '<li class="import-preview-row"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+esc(row.id||"회원 번호 없음")+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
+    (note?'<small>'+esc(note)+'</small>':'')+'</li>';
+  }).join("")+'</ol>';
+}
+$("importPreviewRun")?.addEventListener("click",async()=>{
+ if(!canManageStaff()||view!=="import-preview"||busy||importPhase==="loading")return;
+ const epoch=++importEpoch;importPhase="loading";importData=null;renderImportPreview();
+ try{
+  const data=await request("import-preview");
+  if(epoch!==importEpoch||!canManageStaff()||view!=="import-preview")return;
+  if(!Array.isArray(data?.rows)||!data.summary)throw new Error("검사 결과를 읽지 못했습니다.");
+  importData=data;importPhase="done";
+ }catch{
+  if(epoch!==importEpoch)return;
+  importPhase="error";
+ }
+ renderImportPreview();
+});
+$("importPreviewClear")?.addEventListener("click",()=>{
+ if(!canManageStaff()||view!=="import-preview")return;
+ closeImportPreview();renderImportPreview();$("importPreviewRun")?.focus();
+});
 function switchView(v){
-  if(v==="staff-access"&&!canManageStaff())return;
+  if((v==="staff-access"||v==="import-preview")&&!canManageStaff())return;
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   if(v!=="schedule")closeWeekPreview();
+  if(v!=="import-preview")closeImportPreview();
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
@@ -450,6 +498,7 @@ function render(){
  renderMembers();
  renderStaffAccess();
  renderWeekPreview();
+ renderImportPreview();
  const history=$("attendanceHistory"), list=$("historyList");
  if(history&&list){
   history.hidden=view!=="schedule"||!Array.isArray(state?.history);
@@ -581,7 +630,7 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <button type="submit" class="save">로그인</button>
 </form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>
 </section><div id="workArea" hidden>
-<nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button></nav>
+<nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button><button id="importPreviewTab" type="button" data-view="import-preview" aria-pressed="false" hidden>이관 미리보기</button></nav>
 
 <section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 등록된 시범 수업</p></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div>
 <div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
@@ -596,6 +645,11 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <div id="staffIssuedCode" class="staff-panel" hidden></div>
 <div class="rowhead"><div><h3>최근 직원 관리 이력</h3><p>운영자만 볼 수 있으며 코드 자체는 기록하지 않습니다.</p></div></div>
 <div id="staffAccessAudit"></div>
+</section>
+<section id="importPreview" hidden aria-labelledby="importPreviewHeading">
+<div class="rowhead"><div><h2 id="importPreviewHeading">가상 CSV 이관 미리보기</h2><p>내장된 가상 회원 예제만 검사합니다. 파일 업로드나 실제 이관은 하지 않습니다.</p></div></div>
+<div class="member-actions"><button id="importPreviewRun" type="button" class="save">가상 CSV 검사</button><button id="importPreviewClear" type="button" class="secondary" hidden>검사 취소</button></div>
+<p id="importPreviewStatus" class="notice import-status" role="status"></p><div id="importPreviewRows"></div>
 </section>
 <section id="attendanceHistory" hidden aria-labelledby="historyHeading"><div class="rowhead"><div><h2 id="historyHeading">최근 출결·차감 변경</h2><p>운영자 체험 역할에서만 최근 20건을 볼 수 있습니다.</p></div></div><div id="historyList"></div></section>
 </div><noscript>시간표와 출결을 보려면 브라우저에서 JavaScript를 켜 주세요.</noscript>

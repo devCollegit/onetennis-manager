@@ -1,13 +1,16 @@
 """One Tennis synthetic-data demo. Local use only; the role picker is not authentication."""
 
 import argparse
+import csv
+import io
 import json
 import re
 import secrets
 import sqlite3
 import time
+from collections import Counter
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -76,6 +79,55 @@ WEEKLY_PATTERNS = (
     ("evening", (1, 3, 4), "19:00", 40, "2코트", "coach-b", "저녁 그룹 레슨"),
     ("example", (0,), "18:20", 20, "1코트", "coach-a", "겹침 확인용 가상 레슨"),
 )
+
+IMPORT_SAMPLE = """id,name,coach,remaining,next_renewal
+csv-new-1,가상 이관회원 하나,coach-a,5,2027-01-12
+csv-new-2,가상 이관회원 둘,coach-b,0,2027-01-19
+m1,가상 이관회원 셋,coach-a,9,2027-01-14
+csv-repeat,가상 이관회원 넷,coach-a,3,2027-01-20
+csv-repeat,가상 이관회원 다섯,coach-b,6,2027-01-21
+csv-invalid-1,,coach-b,-1,2027-02-30
+잘못된번호,가상 이관회원 일곱,coach-z,2,2027-01-29
+"""
+
+
+def get_import_preview(db):
+    reader = csv.DictReader(io.StringIO(IMPORT_SAMPLE))
+    source = [(reader.line_num, {k: v.strip() for k, v in row.items()}) for row in reader]
+    repeated = Counter(row["id"] for _, row in source if row["id"])
+    uri = Path(db).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
+        existing = {row[0] for row in conn.execute("SELECT id FROM members")}
+    summary = dict.fromkeys(("valid", "duplicate", "invalid"), 0)
+    rows = []
+    for line, row in source:
+        member_id = row["id"]
+        issues = []
+        if not all(row.values()):
+            issues.append("required")
+        if member_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member_id):
+            issues.append("member_id")
+        if row["coach"] and row["coach"] not in COACH_ROLES:
+            issues.append("coach")
+        if row["remaining"] and not re.fullmatch(r"[0-9]+", row["remaining"]):
+            issues.append("remaining")
+        if row["next_renewal"]:
+            try:
+                parsed = date.fromisoformat(row["next_renewal"])
+                if parsed.isoformat() != row["next_renewal"]:
+                    raise ValueError("ISO date required")
+            except ValueError:
+                issues.append("renewal_date")
+        status = "invalid" if issues else "valid"
+        if member_id and member_id in existing:
+            issues.append("existing_id")
+        if repeated[member_id] > 1:
+            issues.append("duplicate_id")
+        if status == "valid" and issues:
+            status = "duplicate"
+        summary[status] += 1
+        rows.append({"line": line, "id": member_id, "name": row["name"], "status": status, "issues": issues})
+    return {"summary": summary, "rows": rows}
 
 
 def get_week_preview(db):
@@ -557,6 +609,11 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     if self.get_role(parsed.query) != "admin":
                         raise ApiError(403, "운영자만 다음 주 시간표를 미리 볼 수 있습니다.")
                     self.json_reply(200, get_week_preview(db))
+                    return
+                if staff_demo is not None and method == "GET" and parsed.path == "/api/import-preview":
+                    if self.get_role(parsed.query) != "admin":
+                        raise ApiError(403, "운영자만 시트 이관을 미리 볼 수 있습니다.")
+                    self.json_reply(200, get_import_preview(db))
                     return
                 if staff_demo is not None and (
                     method == "GET" and parsed.path == "/api/staff-access" or
