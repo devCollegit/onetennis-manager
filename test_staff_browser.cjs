@@ -8,10 +8,10 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a"}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
- const calls=[];let noteExpires=false, finishPreview;
+ const calls=[];let noteExpires=false, finishPreview, denyRenewal=false;
  const answer=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
  const fetch=async(url,opt)=>{
   calls.push([url,opt]);
@@ -20,7 +20,8 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
   if(url==="api/logout")return answer(204,null);
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
-  if(url==="api/renewal-preview?days=14")return answer(200,{referenceDate:"2026-12-14",
+  if(url==="api/renewal-setting")return opt.method==="POST"&&denyRenewal?answer(409,{}):answer(200,{days:7});
+  if(url==="api/renewal-preview?days=14")return answer(200,{referenceDate:"2026-12-14",previewToken:"TEST-PREVIEW",
    current:{days:7,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"}]},
    proposed:{days:14,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"},{id:"m1",name:"가상 가람",renewalDate:"2026-12-28"}]},
   });
@@ -40,7 +41,7 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
  };
  const document={documentElement:{dataset:{mode}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[]};
  vm.runInNewContext(app,{document,fetch,localStorage:{getItem:()=>null,setItem(){}},window:{confirm:()=>true}});
- return {ui,calls,finishPreview(){finishPreview();},beginExpiry(){noteExpires=true;}};
+ return {ui,calls,finishPreview(){finishPreview();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;}};
 }
 const submit={preventDefault(){}};
 (async()=>{
@@ -141,6 +142,19 @@ const submit={preventDefault(){}};
  owner.ui.renewalPreviewClear.events.click();
  assert.equal(owner.ui.renewalRequest.value,"");
  assert.equal(owner.ui.renewalPreviewResults.innerHTML,"");
+ assert.equal(owner.ui.renewalApply.hidden,true);
+ owner.ui.renewalExamples.events.click({target:{closest:()=>({dataset:{days:"14"}})}});
+ await owner.ui.renewalPreviewForm.events.submit(submit);
+ assert.equal(owner.ui.renewalApply.hidden,false);
+ owner.expireRenewal();
+ await owner.ui.renewalApply.events.click();
+ await tick();
+ const attempts=owner.calls.filter(([url,opts])=>url==="api/renewal-setting"&&opts.method==="POST");
+ assert.equal(attempts.length,1);
+ assert.deepEqual(JSON.parse(attempts[0][1].body),{previewToken:"TEST-PREVIEW",confirm:true});
+ assert.equal(owner.ui.renewalApply.hidden,true);
+ assert.match(owner.ui.renewalPreviewStatus.textContent,/적용을 확인하지 못했습니다/);
+ assert.match(owner.ui.renewalActiveDays.textContent,/7일/);
  staffView(owner.ui,"staff-access");await tick();
  assert.equal(owner.ui.staffAccess.hidden,false);assert.equal(owner.ui.attendanceHistory.hidden,true);
  assert.match(owner.ui.staffAccessControls.innerHTML,/코치 A/);assert.match(owner.ui.staffAccessAudit.innerHTML,/가람 담당 변경: 코치 A → 코치 B/);

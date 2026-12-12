@@ -206,25 +206,56 @@ async function runOperatorPreviewCase(browser, width) {
     await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
     const renewal = admin.locator('#renewalPreview');
     const requestInput = renewal.getByLabel('가상 표시 요청');
+    const approve = renewal.getByRole('button',{name:'이 범위로 승인·적용',exact:true});
+    const active = renewal.locator('#renewalActiveDays');
+    await renewal.getByText('현재 적용된 범위: 7일 (가상)',{exact:true}).waitFor({state:'visible'});
+    assert.ok(await admin.locator('#renewalApply').isHidden());
     await requestInput.fill('결제 금액을 변경해 줘');
     await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
     await renewal.getByText(/지원하는 요청은/).waitFor({state:'visible'});
-    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview']]);
+    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-setting']]);
     await renewal.getByRole('button',{name:'14일 전부터',exact:true}).tap();
     await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
     await renewal.getByText('14일 범위 · 4명',{exact:true}).waitFor({state:'visible'});
     assert.match(await renewal.locator('#renewalPreviewResults').textContent(),/7일 범위 · 3명/);
     assert.equal(await renewal.getByText('추가 표시',{exact:true}).count(),1);
+    assert.equal(await active.textContent(),'현재 적용된 범위: 7일 (가상)');
+    await inViewport(approve,admin,width,'renewal approval');
     await noHorizontalOverflow(admin,width,'renewal preview');
     await renewal.getByRole('button',{name:'미리보기 취소',exact:true}).tap();
     assert.equal(await renewal.locator('.renewal-preview-grid').count(),0);
-    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-preview']]);
+    assert.equal(await requestInput.inputValue(),'');
+    assert.ok(await admin.locator('#renewalApply').isHidden());
+    assert.equal(await active.textContent(),'현재 적용된 범위: 7일 (가상)');
+    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-setting'],['GET','/api/renewal-preview']]);
+
+    await renewal.getByRole('button',{name:'14일 전부터',exact:true}).tap();
+    await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
+    await approve.waitFor({state:'visible'});
+    const approval = admin.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/renewal-setting');
+    await approve.tap();
+    const approvalPayload=(await approval).postDataJSON();
+    assert.equal(typeof approvalPayload.previewToken,'string');
+    assert.ok(approvalPayload.previewToken.length);
+    assert.equal(approvalPayload.confirm,true);
+    await renewal.getByText('가상 표시 범위에 적용했습니다.',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await active.textContent(),'현재 적용된 범위: 14일 (가상)');
+    assert.ok(await admin.locator('#renewalApply').isHidden());
+    assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting']]);
+    await noHorizontalOverflow(admin,width,'applied renewal setting');
+
+    await admin.reload();
+    await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
+    await renewal.getByText('현재 적용된 범위: 14일 (가상)',{exact:true}).waitFor({state:'visible'});
+    assert.equal(requests.filter(([method,pathname])=>method==='GET'&&pathname==='/api/renewal-setting').length,2);
+    assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting']]);
+    await noHorizontalOverflow(admin,width,'reloaded renewal setting');
     const coach = await login('coach-a',server.coachCode);
     assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
     assert.ok(await coach.locator('#weekPreview').isHidden());
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
     assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
-    console.log(`${width}px PASS: operator-only read-only week/CSV/renewal previews, duplicate and conflict reasons, no overflow.`);
+    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }

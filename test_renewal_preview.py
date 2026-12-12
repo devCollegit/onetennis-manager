@@ -8,7 +8,7 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from server import SESSION_COOKIE, StaffDemo, connect, initialize, make_handler
+from server import RENEWAL_PREVIEW_SECONDS, SESSION_COOKIE, StaffDemo, connect, initialize, make_handler
 
 
 class RenewalPreviewTest(unittest.TestCase):
@@ -17,7 +17,8 @@ class RenewalPreviewTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.db = Path(temp.name) / "demo.sqlite3"
         initialize(self.db)
-        self.staff = StaffDemo()
+        self.now = 0
+        self.staff = StaffDemo(clock=lambda: self.now)
         server = ThreadingHTTPServer(("127.0.0.1", 0),
             make_handler(self.db, staff_demo=self.staff if enabled else None))
         self.addCleanup(server.server_close)
@@ -54,7 +55,7 @@ class RenewalPreviewTest(unittest.TestCase):
         owner = self.login("admin")
         status, result, _ = self.call("/api/renewal-preview?days=14", cookie=owner)
         self.assertEqual(200, status)
-        self.assertEqual({"referenceDate", "current", "proposed"}, set(result))
+        self.assertEqual({"referenceDate", "current", "proposed", "previewToken"}, set(result))
         self.assertEqual("2026-12-14", result["referenceDate"])
         for key, days, ids in (
             ("current", 7, ["qa-today", "m2", "m4", "m5"]),
@@ -86,6 +87,46 @@ class RenewalPreviewTest(unittest.TestCase):
     def test_not_available_in_default_demo(self):
         self.start(enabled=False)
         self.assertEqual(404, self.call("/api/renewal-preview?days=7&role=admin")[0])
+        self.assertEqual(404, self.call("/api/renewal-setting")[0])
+
+    def test_confirmed_apply_changes_display_only_and_rejects_stale_or_replayed_preview(self):
+        self.start()
+        owner = self.login("admin")
+        original = self.db.read_bytes()
+        path = "/api/renewal-setting"
+        prep = lambda days: self.call(f"/api/renewal-preview?days={days}", cookie=owner)[1]
+        proposed = prep(14)
+        stale = prep(7)
+        self.assertEqual({"days": 7}, self.call(path, cookie=owner)[1])
+        self.assertEqual(400, self.call(path, {"previewToken": proposed["previewToken"], "confirm": False}, owner)[0])
+        self.assertEqual(409, self.call(path, {"confirm": True}, owner)[0])
+        self.assertEqual({"days": 7}, self.call(path, cookie=owner)[1])
+        payload = {"previewToken": proposed["previewToken"], "confirm": True}
+        status, data, _ = self.call(path, payload, owner)
+        self.assertEqual((200, {"days": 14}), (status, data))
+        self.assertEqual({"days": 14}, self.call(path, cookie=owner)[1])
+        self.assertEqual(409, self.call(path, payload, owner)[0])
+        self.assertEqual(409, self.call(path, {"previewToken": stale["previewToken"], "confirm": True}, owner)[0])
+        narrower = prep(7)
+        self.assertEqual((14, 4), (narrower["current"]["days"], len(narrower["current"]["members"])))
+        self.assertEqual((7, 3), (narrower["proposed"]["days"], len(narrower["proposed"]["members"])))
+        self.assertEqual(original, self.db.read_bytes())
+
+    def test_expired_preview_and_session_scope(self):
+        self.start()
+        path = "/api/renewal-setting"
+        self.assertEqual(401, self.call(path)[0])
+        coach = self.login("coach-a")
+        self.assertEqual(403, self.call(path, cookie=coach)[0])
+        self.assertEqual(403, self.call(path, {"confirm": True}, coach)[0])
+        owner = self.login("admin")
+        token = self.call("/api/renewal-preview?days=14", cookie=owner)[1]["previewToken"]
+        self.now = RENEWAL_PREVIEW_SECONDS
+        self.assertEqual(409, self.call(path, {"previewToken": token, "confirm": True}, owner)[0])
+        self.assertEqual({"days": 7}, self.call(path, cookie=owner)[1])
+        current = self.call("/api/renewal-preview?days=14", cookie=owner)[1]["previewToken"]
+        self.assertEqual(200, self.call("/api/logout", {}, owner)[0])
+        self.assertEqual(401, self.call(path, {"previewToken": current, "confirm": True}, owner)[0])
 
 
 if __name__ == "__main__":

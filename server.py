@@ -92,11 +92,12 @@ csv-invalid-1,,coach-b,-1,2027-02-30
 
 RENEWAL_REFERENCE = date(2026, 12, 14)
 CURRENT_RENEWAL_DAYS = 7
+RENEWAL_PREVIEW_SECONDS = 5 * 60
 
 
-def get_renewal_preview(db, proposed_days):
+def get_renewal_preview(db, proposed_days, current_days=CURRENT_RENEWAL_DAYS):
     reference = RENEWAL_REFERENCE.isoformat()
-    current_end = (RENEWAL_REFERENCE + timedelta(days=CURRENT_RENEWAL_DAYS)).isoformat()
+    current_end = (RENEWAL_REFERENCE + timedelta(days=current_days)).isoformat()
     proposed_end = (RENEWAL_REFERENCE + timedelta(days=proposed_days)).isoformat()
     uri = Path(db).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
@@ -105,14 +106,15 @@ def get_renewal_preview(db, proposed_days):
             for member_id, name, renewal_date in conn.execute(
                 "SELECT id,name,next_renewal FROM members WHERE next_renewal BETWEEN ? AND ? "
                 "ORDER BY next_renewal,id",
-                (reference, proposed_end),
+                (reference, max(current_end, proposed_end)),
             )
         ]
     return {
         "referenceDate": reference,
-        "current": {"days": CURRENT_RENEWAL_DAYS,
+        "current": {"days": current_days,
                     "members": [row for row in rows if row["renewalDate"] <= current_end]},
-        "proposed": {"days": proposed_days, "members": rows},
+        "proposed": {"days": proposed_days,
+                     "members": [row for row in rows if row["renewalDate"] <= proposed_end]},
     }
 
 
@@ -419,12 +421,58 @@ class StaffDemo:
         self.lock = RLock()
         self.invites = {}
         self.audit = []
+        self.renewal_days = CURRENT_RENEWAL_DAYS
+        self.renewal_revision = 0
+        self.renewal_previews = {}
         for role in COACH_ROLES:
             self.invites[role] = self.expiry()
 
     def expiry(self):
         at = datetime.now(timezone.utc) + timedelta(seconds=INVITE_SECONDS)
         return self.clock() + INVITE_SECONDS, at.isoformat()
+
+    def renewal_owner(self, session):
+        if self.role_for(session) != "admin":
+            raise ApiError(403, "운영자만 재등록 표시를 관리할 수 있습니다.")
+
+    def renewal_setting(self, session):
+        with self.lock:
+            self.renewal_owner(session)
+            return {"days": self.renewal_days}
+
+    def renewal_preview(self, db, session, days):
+        with self.lock:
+            self.renewal_owner(session)
+            preview = get_renewal_preview(db, days, self.renewal_days)
+            now = self.clock()
+            self.renewal_previews = {
+                token: entry for token, entry in self.renewal_previews.items()
+                if entry[3] > now and entry[1] == self.renewal_revision
+            }
+            if len(self.renewal_previews) >= 64:
+                self.renewal_previews.pop(next(iter(self.renewal_previews)))
+            token = secrets.token_urlsafe(32)
+            self.renewal_previews[token] = (session, self.renewal_revision, days, now + RENEWAL_PREVIEW_SECONDS)
+            return {**preview, "previewToken": token}
+
+    def apply_renewal(self, session, data):
+        with self.lock:
+            self.renewal_owner(session)
+            if not isinstance(data, dict) or set(data) - {"previewToken", "confirm"} or data.get("confirm") is not True:
+                raise ApiError(400, "미리보기 확인 후 변경을 승인해 주세요.")
+            token = data.get("previewToken")
+            if token is not None and (not isinstance(token, str) or len(token) > 128):
+                raise ApiError(400, "미리보기 요청 형식을 확인해 주세요.")
+            entry = self.renewal_previews.get(token)
+            if (entry is None or entry[0] != session or entry[1] != self.renewal_revision
+                    or self.clock() >= entry[3]):
+                raise ApiError(409, "미리보기가 만료되었거나 사용할 수 없습니다. 다시 미리 보세요.")
+            self.renewal_previews.pop(token)
+            if entry[2] != self.renewal_days:
+                self.renewal_days = entry[2]
+                self.renewal_revision += 1
+                self.renewal_previews.clear()
+            return {"days": self.renewal_days}
 
     def invalidate_sessions(self, role):
         for token, (session_role, _) in list(self.sessions.items()):
@@ -508,6 +556,7 @@ class StaffDemo:
     def logout(self, token):
         with self.lock:
             self.sessions.pop(token, None)
+            self.renewal_previews = {k: v for k, v in self.renewal_previews.items() if v[0] != token}
 
 
 def make_handler(db, web_dir=None, *, staff_demo=None):
@@ -596,7 +645,8 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
                 parsed = urlsplit(self.path)
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
-                staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite", "/api/staff-revoke"}
+                staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite",
+                                              "/api/staff-revoke", "/api/renewal-setting"}
                 writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note}
                 if staff_demo is not None:
                     writers["/api/member-assignment"] = save_member_assignment
@@ -650,7 +700,14 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                         params = {}
                     if set(params) != {"days"} or params["days"] not in (["7"], ["14"]):
                         raise ApiError(400, "조회 기간은 7일 또는 14일 중 하나를 지정해 주세요.")
-                    self.json_reply(200, get_renewal_preview(db, int(params["days"][0])))
+                    self.json_reply(200, staff_demo.renewal_preview(db, self.session_token(), int(params["days"][0])))
+                    return
+                if staff_demo is not None and parsed.path == "/api/renewal-setting" and method in {"GET", "POST"}:
+                    session = self.session_token()
+                    staff_demo.renewal_owner(session)
+                    reply = (staff_demo.renewal_setting(session) if method == "GET"
+                             else staff_demo.apply_renewal(session, self.get_json(1024)))
+                    self.json_reply(200, reply)
                     return
                 if staff_demo is not None and (
                     method == "GET" and parsed.path == "/api/staff-access" or

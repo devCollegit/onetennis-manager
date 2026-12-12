@@ -32,7 +32,8 @@
 <p id="importPreviewStatus" class="notice import-status" role="status"></p><div id="importPreviewRows"></div>
 </section>
 <section id="renewalPreview" hidden aria-labelledby="renewalPreviewHeading">
-<div class="rowhead"><div><h2 id="renewalPreviewHeading">재등록 예정 표시 설정</h2><p>지정된 문장으로 표시 기준만 비교합니다. AI에 전송하거나, 실제 설정을 변경하거나, 안내 문자를 보내지 않습니다.</p></div></div>
+<div class="rowhead"><div><h2 id="renewalPreviewHeading">재등록 예정 표시 설정</h2><p>지정된 문장으로 비교한 뒤, 승인하면 이 로컬 체험판의 표시 범위만 바뀝니다. AI 전송이나 문자 발송은 하지 않습니다.</p></div></div>
+<p id="renewalActiveDays" class="notice" aria-live="polite"></p>
 <form id="renewalPreviewForm" class="staff-panel">
 <label for="renewalRequest">가상 표시 요청</label>
 <input id="renewalRequest" type="text" maxlength="80" autocomplete="off" placeholder="아래 예시 버튼으로 문장을 입력하세요">
@@ -40,6 +41,7 @@
 <div class="member-actions"><button id="renewalPreviewRun" type="submit" class="save">비교 미리보기</button><button id="renewalPreviewClear" type="button" class="secondary" hidden>미리보기 취소</button></div>
 </form>
 <p id="renewalPreviewStatus" class="notice import-status" role="status"></p><div id="renewalPreviewResults"></div>
+<div class="member-actions"><button id="renewalApply" class="save" type="button" hidden>이 범위로 승인·적용</button></div>
 </section>
 <section id="attendanceHistory" hidden aria-labelledby="historyHeading"><div class="rowhead"><div><h2 id="historyHeading">최근 출결·차감 변경</h2><p>운영자 체험 역할에서만 최근 20건을 볼 수 있습니다.</p></div></div><div id="historyList"></div></section>
 </div><noscript>시간표와 출결을 보려면 브라우저에서 JavaScript를 켜 주세요.</noscript>
