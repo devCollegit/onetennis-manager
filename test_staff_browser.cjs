@@ -4,11 +4,11 @@ const {scope,seed}=require("./web/app.js");
 class Element {
  constructor(){this.events={};this.hidden=false;this.innerHTML="";this.textContent="";this.value="";this.elements=[];}
  addEventListener(k,fn){this.events[k]=fn;}
- setAttribute(){} querySelector(){return {focus(){}};}
+ replaceChildren(){this.innerHTML="";} querySelectorAll(){return [];} setAttribute(){} querySelector(){return {focus(){}};}
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a"}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
  const calls=[];let noteExpires=false;
@@ -18,6 +18,10 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
   if(url==="api/session")return answer(cap,scope(seed(),initialRole));
   if(url==="api/login")return JSON.parse(opt.body).code==="TEST-ONLY"?answer(200,scope(seed(),JSON.parse(opt.body).role)):answer(401,{});
   if(url==="api/logout")return answer(204,null);
+  const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
+  if(url==="api/staff-access")return answer(200,audit);
+  if(url==="api/staff-invite")return answer(200,{...audit,invitation:{role:"coach-a",code:"TEST-INVITE",expiresAt:"2026-12-12T00:40:00Z"}});
+  if(url==="api/staff-revoke")return answer(200,{coaches:[{role:"coach-a",status:"inactive",expiresAt:null}],audit:[{action:"revoke",role:"coach-a",at:"2026-12-12T00:31:00Z"}]});
   if(url==="api/member-note"&&noteExpires)return answer(401,{});
   if(url.startsWith("api/state?role="))return answer(200,scope(seed(),url.split("=")[1]));
   assert.fail("unexpected request: "+url);
@@ -62,6 +66,34 @@ const submit={preventDefault(){}};
  const f={dataset:{memberNote:"m1"},elements:Object.assign([{},{},{}],{lessonNote:{value:"가상 변경"}})};
  await ui.memberList.events.submit({target:{closest:()=>f},preventDefault(){}});
  assert.equal(calls.at(-1)[0],"api/member-note");assert.equal(ui.workArea.hidden,true);assert.equal(ui.staffSignIn.hidden,false);
- assert.match(ui.error.textContent,/만료/);assert.doesNotMatch(ui.memberList.innerHTML,/가람|가상 변경/);
+ assert.match(ui.error.textContent,/접속이 끝났습니다/);assert.doesNotMatch(ui.memberList.innerHTML,/가람|가상 변경/);
+ const staffView=(ui,view)=>ui.tabs.events.click({target:{closest:()=>({dataset:{view}})}});
+ const accessAction=(ui,accessAction,coach)=>ui.staffAccess.events.click({target:{closest:()=>({dataset:{accessAction,coach}})}});
+ assert.equal(standalone.ui.staffAccessTab.hidden,true);
+ assert.equal(legacy.ui.staffAccessTab.hidden,true);
+ assert.equal(session.ui.staffAccessTab.hidden,true);
+ staffView(session.ui,"staff-access");await tick();
+ assert.deepEqual(session.calls.map(x=>x[0]),["api/session"]);
+ const owner=boot("server",200,{initialRole:"admin"});await tick();
+ assert.equal(owner.ui.staffAccessTab.hidden,false);
+ staffView(owner.ui,"staff-access");await tick();
+ assert.equal(owner.ui.staffAccess.hidden,false);assert.equal(owner.ui.attendanceHistory.hidden,true);
+ assert.match(owner.ui.staffAccessControls.innerHTML,/코치 A/);assert.match(owner.ui.staffAccessAudit.innerHTML,/가람 담당 변경: 코치 A → 코치 B/);
+ assert.equal(owner.calls.at(-1)[0],"api/staff-access");
+ accessAction(owner.ui,"invite","coach-a");await tick();
+ assert.equal(owner.calls.at(-1)[0],"api/staff-invite");
+ assert.deepEqual(JSON.parse(owner.calls.at(-1)[1].body),{role:"coach-a"});
+ assert.match(owner.ui.staffIssuedCode.innerHTML,/TEST-INVITE/);
+ assert.doesNotMatch(owner.ui.staffAccessAudit.innerHTML,/TEST-INVITE/);
+ staffView(owner.ui,"schedule");
+ assert.equal(owner.ui.staffAccess.hidden,true);assert.equal(owner.ui.staffIssuedCode.innerHTML,"");
+ staffView(owner.ui,"staff-access");await tick();
+ assert.equal(owner.ui.staffIssuedCode.hidden,true);
+ accessAction(owner.ui,"revoke","coach-a");await tick();
+ assert.equal(owner.calls.at(-1)[0],"api/staff-revoke");
+ assert.match(owner.ui.staffAccessAudit.innerHTML,/코치 A 접속 회수/);
+ assert.match(owner.ui.staffAccessControls.innerHTML,/접속 없음/);
+ await owner.ui.staffSignOut.events.click();
+ assert.equal(owner.ui.staffAccessTab.hidden,true);assert.equal(owner.ui.staffAccessAudit.innerHTML,"");
  console.log("Staff UI: static/legacy fallback, fail closed, existing session, sign-in and clearing code, logout/re-login, scoped no-role request, expiry lock and DOM cleanup PASS.");
 })().catch(err=>{console.error(err);process.exitCode=1});

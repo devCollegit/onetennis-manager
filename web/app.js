@@ -172,7 +172,7 @@ const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
 const drafts=new Map();
-let memberEdit=null, assignmentEdit=null;
+let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -204,8 +204,8 @@ async function request(kind,body){
   const options=body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"};
   const res=await fetch("api/"+kind+(staffMode?"":"?role="+encodeURIComponent(selected)),options);
   if(staffMode&&res.status===401){
-    lockStaff("세션이 만료됐습니다. 다시 로그인해 주세요.");
-    throw new Error("세션이 만료됐습니다. 다시 로그인해 주세요.");
+    lockStaff("접속이 끝났습니다. 필요하면 운영자에게 새 코드를 요청해 주세요.");
+    throw new Error("접속이 끝났습니다. 필요하면 운영자에게 새 코드를 요청해 주세요.");
   }
   let data;
   try{data=await res.json();}catch{throw new Error("데모 서버 응답을 읽지 못했습니다.");}
@@ -220,7 +220,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -282,11 +282,61 @@ if(staffFeature){
  });
  $("staffRetry")?.addEventListener("click",checkStaff);
 }
+const canManageStaff=()=>staffMode&&state?.role==="admin"&&!!$("staffAccess");
+function staffWhen(value){
+ const at=new Date(value||"");
+ return Number.isNaN(at.valueOf())?"":new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(at);
+}
+function renderStaffAccess(){
+ const manage=canManageStaff(), visible=manage&&view==="staff-access";
+ show("staffAccessTab",manage);show("staffAccess",visible);
+ const controls=$("staffAccessControls"), audit=$("staffAccessAudit"), issued=$("staffIssuedCode");
+ if(!controls||!audit||!issued)return;
+ if(!visible){controls.replaceChildren();audit.replaceChildren();issued.replaceChildren();issued.hidden=true;return;}
+ const labels={invited:"코드 발급됨",active:"접속 중",inactive:"접속 없음"};
+ const coachLabel=r=>COACH[r]||"가상 코치";
+ controls.innerHTML='<button type="button" class="secondary" data-access-action="reload">상태 새로 확인</button>'+
+  (staffAccessData?.coaches||[]).map(c=>'<div class="staff-access-row"><div><strong>'+esc(coachLabel(c.role))+'</strong><br><small>'+esc(labels[c.status]||"확인 필요")+(c.expiresAt?' · 코드 만료 '+esc(staffWhen(c.expiresAt)):'')+'</small></div><div class="member-actions"><button type="button" class="save" data-access-action="invite" data-coach="'+esc(c.role)+'">코드 발급</button><button type="button" class="secondary" data-access-action="revoke" data-coach="'+esc(c.role)+'"'+(c.status==="inactive"?' disabled':'')+'>접속 회수</button></div></div>').join("");
+ audit.innerHTML=!staffAccessData?.audit?.length?'<p class="empty">표시할 관리 이력이 없습니다.</p>':'<ol class="history-list">'+staffAccessData.audit.map(e=>{
+   const who=state.members.find(m=>m.id===e.memberId)?.name||"가상 회원";
+   const change=e.action==="reassignment"?who+" 담당 변경: "+coachLabel(e.fromCoach)+" → "+coachLabel(e.toCoach):
+    coachLabel(e.role)+(e.action==="revoke"?" 접속 회수":" 초대 코드 발급");
+   const diff=e.beforeStatus&&e.afterStatus?(labels[e.beforeStatus]||"확인 필요")+" → "+(labels[e.afterStatus]||"확인 필요"):"";
+   return '<li><div><strong>'+esc(change)+'</strong></div><small>'+esc(COACH[e.actorRole]||"운영자")+' · '+esc(staffWhen(e.at))+(diff?" · "+esc(diff):"")+'</small></li>';
+  }).join("")+'</ol>';
+ issued.hidden=!staffIssued;
+ issued.innerHTML=staffIssued?'<div><strong>'+esc(coachLabel(staffIssued.role))+' 일회용 코드</strong><p><code class="staff-code">'+esc(staffIssued.code)+'</code></p><small>'+esc(staffWhen(staffIssued.expiresAt))+'까지 · 화면을 벗어나면 다시 표시되지 않습니다.</small></div><button type="button" class="secondary" data-access-action="hide-code">코드 가리기</button>':"";
+}
+async function changeStaffAccess(action="reload",coach){
+ if(!canManageStaff()||view!=="staff-access"||busy||staffChecking)return;
+ if(action==="hide-code"){staffIssued=null;renderStaffAccess();return;}
+ if(action!=="reload"&&!["coach-a","coach-b"].includes(coach))return;
+ if(action==="revoke"&&!window.confirm(COACH[coach]+"의 접속을 회수할까요? 사용 중인 접속과 아직 쓰지 않은 코드가 종료됩니다."))return;
+ if(action==="invite"&&staffAccessData?.coaches?.some(c=>c.role===coach&&c.expiresAt)&&!window.confirm("새 코드를 발급하면 이 코치의 이전 코드는 쓸 수 없습니다. 발급할까요?"))return;
+ const rev=revision;busy=true;clear();staffIssued=null;renderStaffAccess();
+ const controls=$("staffAccess").querySelectorAll("button:not([disabled])");
+ for(const b of controls)b.disabled=true;
+ try{
+  const data=action==="reload"?await request("staff-access"):await request("staff-"+action,{role:coach});
+  if(rev!==revision||!canManageStaff()||view!=="staff-access")return;
+  const {invitation,...snapshot}=data;
+  staffAccessData=snapshot;staffIssued=invitation||null;
+  if(action!=="reload")$("notice").textContent=action==="invite"?"가상 코치 코드를 발급했습니다.":"코치 접속을 회수했습니다.";
+ }catch(e){if(rev===revision)stateError(e);}
+ finally{busy=false;renderStaffAccess();}
+}
+$("staffAccess")?.addEventListener("click",e=>{
+ const b=e.target.closest("[data-access-action]");
+ if(b)void changeStaffAccess(b.dataset.accessAction,b.dataset.coach);
+});
 function switchView(v){
+  if(v==="staff-access"&&!canManageStaff())return;
+  if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
   clear();render();
+  if(v==="staff-access")void changeStaffAccess();
 }
 function renderAssignment(member){
  if(!staffMode||state?.role!=="admin"||typeof member.assignmentEditable!=="boolean")return "";
@@ -321,9 +371,10 @@ function render(){
    return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite" aria-atomic="true">'+esc(draftNote(m,draft))+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
  }).join("")+'</article>').join("");
  renderMembers();
+ renderStaffAccess();
  const history=$("attendanceHistory"), list=$("historyList");
  if(history&&list){
-  history.hidden=!Array.isArray(state?.history);
+  history.hidden=view!=="schedule"||!Array.isArray(state?.history);
   list.innerHTML=history.hidden?"":!state.history.length?'<p class="empty">아직 변경 이력이 없습니다.</p>':'<ol class="history-list">'+state.history.map(h=>{
    const member=state.members.find(m=>m.id===h.memberId), slot=state.slots.find(s=>s.id===h.slotId);
    const at=new Date(h.at);

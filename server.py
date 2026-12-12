@@ -7,11 +7,11 @@ import secrets
 import sqlite3
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -20,6 +20,8 @@ ROLES = {"admin", "coach-a", "coach-b"}
 STATUSES = {"pending", "present", "absent", "member_cancel", "coach_cancel", "makeup"}
 SESSION_COOKIE = "onetennis_staff_demo"
 SESSION_SECONDS = 30 * 60
+INVITE_SECONDS = 10 * 60
+COACH_ROLES = ("coach-a", "coach-b")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS members (
@@ -253,7 +255,7 @@ def save_member_note(db, role, data, *, include_assignment=False):
         return make_state(conn, role, include_assignment=include_assignment)
 
 
-def save_member_assignment(db, role, data, *, include_assignment=False):
+def save_member_assignment(db, role, data, *, include_assignment=False, on_reassignment=None):
     if not include_assignment:
         raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
     if role != "admin":
@@ -263,8 +265,9 @@ def save_member_assignment(db, role, data, *, include_assignment=False):
     member, coach = data["memberId"], data["coach"]
     if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
         raise ApiError(400, "회원 번호가 올바르지 않습니다.")
-    if coach not in ("coach-a", "coach-b"):
+    if coach not in COACH_ROLES:
         raise ApiError(400, "담당 코치를 확인해 주세요.")
+    previous = None
     with closing(connect(db)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         record = conn.execute("SELECT coach FROM members WHERE id=?", (member,)).fetchone()
@@ -274,7 +277,11 @@ def save_member_assignment(db, role, data, *, include_assignment=False):
             if conn.execute("SELECT 1 FROM attendance WHERE member_id=? LIMIT 1", (member,)).fetchone():
                 raise ApiError(409, "편성된 수업이 있어 담당 코치를 변경할 수 없습니다.")
             conn.execute("UPDATE members SET coach=? WHERE id=?", (coach, member))
-        return make_state(conn, role, include_assignment=True)
+            previous = record["coach"]
+        state = make_state(conn, role, include_assignment=True)
+    if previous is not None and on_reassignment:
+        on_reassignment(member, previous, coach)
+    return state
 
 
 class StaffDemo:
@@ -285,7 +292,61 @@ class StaffDemo:
         self.sessions = {}
         self.lifetime = lifetime
         self.clock = clock
-        self.lock = Lock()
+        self.lock = RLock()
+        self.invites = {}
+        self.audit = []
+        for role in COACH_ROLES:
+            self.invites[role] = self.expiry()
+
+    def expiry(self):
+        at = datetime.now(timezone.utc) + timedelta(seconds=INVITE_SECONDS)
+        return self.clock() + INVITE_SECONDS, at.isoformat()
+
+    def invalidate_sessions(self, role):
+        for token, (session_role, _) in list(self.sessions.items()):
+            if session_role == role:
+                del self.sessions[token]
+
+    def record(self, action, **fields):
+        with self.lock:
+            self.audit.insert(0, {"action": action, "actorRole": "admin", "at": datetime.now(timezone.utc).isoformat(), **fields})
+            del self.audit[20:]
+
+    def record_reassignment(self, member, before, after):
+        self.record("reassignment", memberId=member, fromCoach=before, toCoach=after)
+
+    def access_state(self):
+        with self.lock:
+            now = self.clock()
+            coaches = []
+            for role in COACH_ROLES:
+                pending = self.invites.get(role)
+                active = any(session_role == role and until > now for session_role, until in self.sessions.values())
+                invited = pending is not None and role in self.codes and pending[0] > now
+                coaches.append({
+                    "role": role, "status": "invited" if invited else "active" if active else "inactive",
+                    "expiresAt": pending[1] if invited else None,
+                })
+            return {"coaches": coaches, "audit": list(self.audit)}
+
+    def staff_mutation(self, action, data):
+        if not isinstance(data, dict) or set(data) != {"role"} or data["role"] not in COACH_ROLES:
+            raise ApiError(400, "대상 코치를 선택해 주세요.")
+        role = data["role"]
+        with self.lock:
+            before = next(c["status"] for c in self.access_state()["coaches"] if c["role"] == role)
+            if action == "invite":
+                code = self.codes[role] = secrets.token_urlsafe(24)
+                self.invites[role] = self.expiry()
+                self.record("invite", role=role, beforeStatus=before, afterStatus="invited")
+                return {**self.access_state(),
+                        "invitation": {"role": role, "code": code, "expiresAt": self.invites[role][1]}}
+            self.codes.pop(role, None)
+            self.invites.pop(role, None)
+            self.invalidate_sessions(role)
+            if before != "inactive":
+                self.record("revoke", role=role, beforeStatus=before, afterStatus="inactive")
+            return self.access_state()
 
     def login(self, data):
         if not isinstance(data, dict) or set(data) != {"role", "code"}:
@@ -296,9 +357,16 @@ class StaffDemo:
         code = code.strip()
         with self.lock:
             expected = self.codes.get(role)
+            pending = self.invites.get(role)
+            if pending and self.clock() >= pending[0]:
+                self.invites.pop(role, None)
+                self.codes.pop(role, None)
+                expected = None
             if not expected or not secrets.compare_digest(expected.encode("ascii"), code.encode("utf-8", errors="replace")):
                 raise ApiError(401, "데모 접속 코드가 올바르지 않거나 이미 사용되었습니다.")
             del self.codes[role]
+            self.invites.pop(role, None)
+            self.invalidate_sessions(role)
             token = secrets.token_urlsafe(32)
             self.sessions[token] = (role, self.clock() + self.lifetime)
             return role, token
@@ -404,6 +472,7 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
                 parsed = urlsplit(self.path)
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
+                staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite", "/api/staff-revoke"}
                 writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note}
                 if staff_demo is not None:
                     writers["/api/member-assignment"] = save_member_assignment
@@ -411,7 +480,7 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                 include_assignment = staff_demo is not None
                 if staff_demo is not None and self.server.server_address[0] != "127.0.0.1":
                     raise ApiError(400, "직원 로그인 체험은 이 컴퓨터에서만 사용할 수 있습니다.")
-                if method == "POST" and (write_route or auth_route and staff_demo is not None):
+                if method == "POST" and (write_route or (auth_route or staff_route) and staff_demo is not None):
                     origin = self.headers.get("Origin")
                     if origin and origin not in {
                         f"http://127.0.0.1:{self.server.server_port}",
@@ -437,6 +506,19 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     staff_demo.logout(self.session_token())
                     self.json_reply(200, {"ok": True}, self.session_cookie(""))
                     return
+                if staff_demo is not None and (
+                    method == "GET" and parsed.path == "/api/staff-access" or
+                    method == "POST" and parsed.path in {"/api/staff-invite", "/api/staff-revoke"}
+                ):
+                    if self.get_role(parsed.query) != "admin":
+                        raise ApiError(403, "운영자만 직원 접속을 관리할 수 있습니다.")
+                    if method == "GET":
+                        reply = staff_demo.access_state()
+                    else:
+                        action = "invite" if parsed.path == "/api/staff-invite" else "revoke"
+                        reply = staff_demo.staff_mutation(action, self.get_json(1024))
+                    self.json_reply(200, reply)
+                    return
                 if method == "GET" and (parsed.path == "/api/state" or
                                         staff_demo is not None and parsed.path == "/api/session"):
                     reply = get_state(db, self.get_role(parsed.query), include_assignment=include_assignment)
@@ -444,8 +526,13 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     role = self.get_role(parsed.query)
                     if parsed.path == "/api/member-assignment" and role != "admin":
                         raise ApiError(403, "운영자만 담당 코치를 변경할 수 있습니다.")
-                    reply = writers[parsed.path](db, role, self.get_json(),
-                                                 include_assignment=include_assignment)
+                    payload = self.get_json()
+                    if parsed.path == "/api/member-assignment":
+                        with staff_demo.lock:
+                            reply = save_member_assignment(db, role, payload, include_assignment=True,
+                                                           on_reassignment=staff_demo.record_reassignment)
+                    else:
+                        reply = writers[parsed.path](db, role, payload, include_assignment=include_assignment)
                 else:
                     raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
                 self.json_reply(200, reply)
