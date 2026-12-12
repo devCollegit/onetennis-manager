@@ -22,7 +22,7 @@
 ## 파일 구성과 검수 결과
 - `개발문서.md`: 구현 범위, 원장님 확인 사항, 실제 운영 전 요건.
 - `server.py`, `web/`: SQLite 서버와 화면 코드.
-- `test_server.py`: `python3 -m unittest -v`, 31개 통과.
+- `test_server.py`: `python3 -m unittest -v`, 35개 통과.
 - `test_browser.cjs`: Node.js가 있을 때 `node test_browser.cjs`, 브라우저용 로직 14개 확인 통과.
 - `python3 build_standalone.py`: 웹 소스로 단독 HTML 재생성.
 - `node test_member_browser.cjs`: 역할별 회원 목록·검색, 메모 저장·삭제와 저장 실패 시 임시 입력 유지.
@@ -67,3 +67,7 @@ node qa/mobile_e2e.cjs
 ### 가상 CSV 이관 미리보기
 
 로컬 직원 접속 모드의 운영자는 **이관 미리보기 → 가상 CSV 검사**에서 내장된 회원 샘플 7행을 점검할 수 있습니다. 정상 2건, 중복 3건, 오류 2건을 표시하고 행마다 이유를 보여 줍니다. **검사 취소**는 화면만 비웁니다. 파일 업로드·실제 시트 연결·이관 적용은 이 시범에 없습니다.
+
+### 가상 백업·복원 훈련 (개발자 전용)
+
+`python3 rehearse_backup.py`는 자체 임시 폴더에 가상 DB를 만들고, 수업과 차감 기록을 남긴 뒤 다른 파일에 백업·복원해 맞는지 확인합니다. 기존 DB 경로를 입력받지 않으며 운영판 백업이나 복원 버튼이 아닙니다. 실행이 끝나면 생성한 임시 파일을 정리합니다.
