@@ -174,6 +174,31 @@ async function runOperatorPreviewCase(browser, width) {
       const pathname = new URL(r.url()).pathname;
       if(pathname.startsWith('/api/')) requests.push([r.method(),pathname]);
     });
+    const membersTab=admin.getByRole('button',{name:'회원·수강권',exact:true});
+    const scheduleTab=admin.getByRole('button',{name:'레슨 시간표',exact:true});
+    const due=admin.locator('#renewalDue');
+    const dueRows=due.locator('#renewalDueRows li');
+    const regularRoster=admin.locator('#memberList');
+    async function checkDue(days, count, includesGaram) {
+      await membersTab.tap();
+      await due.getByRole('heading',{name:'재등록 예정 명단',exact:true}).waitFor({state:'visible'});
+      await due.getByText(`가상 기준일 2026-12-14 · ${days}일 이내 ${count}명`,{exact:true}).waitFor({state:'visible'});
+      assert.equal(await dueRows.count(),count);
+      assert.equal((await dueRows.allTextContents()).some(t=>t.includes('가상회원 가람')),includesGaram);
+      await regularRoster.getByText('가상회원 가람',{exact:true}).waitFor({state:'visible'});
+      await noHorizontalOverflow(admin,width,`renewal due ${days} days`);
+    }
+    await checkDue(7,3,false);
+    const memberSearch=admin.getByLabel('회원 이름 검색');
+    await memberSearch.fill('가람');
+    assert.match(await regularRoster.textContent(),/가상회원 가람/);
+    assert.doesNotMatch(await regularRoster.textContent(),/가상회원 나래/);
+    assert.equal(await dueRows.count(),3);
+    await memberSearch.clear();
+    await regularRoster.getByText('가상회원 나래',{exact:true}).waitFor({state:'visible'});
+    await scheduleTab.tap();
+    assert.deepEqual(requests,[['GET','/api/renewal-due']]);
+    requests.length=0;
     const toggle = admin.getByRole('button',{name:'다음 주 미리보기',exact:true});
     const panel = admin.locator('#weekPreview');
     await inViewport(toggle,admin,width,'preview opener');
@@ -247,6 +272,7 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await admin.locator('#renewalApply').isHidden());
     assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting']]);
     await noHorizontalOverflow(admin,width,'applied renewal setting');
+    await checkDue(14,4,true);
 
     await admin.reload();
     await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
@@ -276,6 +302,8 @@ async function runOperatorPreviewCase(browser, width) {
     await undo.waitFor({state:'hidden'});
     assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting'],['POST','/api/renewal-undo']]);
     await noHorizontalOverflow(admin,width,'restored renewal setting');
+    await checkDue(7,3,false);
+    assert.equal(requests.filter(([method,pathname])=>method==='GET'&&pathname==='/api/renewal-due').length,2);
 
     await admin.reload();
     await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
@@ -287,7 +315,13 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await coach.locator('#weekPreview').isHidden());
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
     assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
-    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, no overflow.`);
+    const coachDueRequests=[];
+    coach.on('request',r=>{if(new URL(r.url()).pathname==='/api/renewal-due')coachDueRequests.push(r.method());});
+    await coach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
+    await coach.locator('#memberList').getByText('가상회원 가람',{exact:true}).waitFor({state:'visible'});
+    assert.ok(await coach.locator('#renewalDue').isHidden());
+    assert.deepEqual(coachDueRequests,[]);
+    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3 separate from search, no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }

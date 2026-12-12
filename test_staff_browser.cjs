@@ -8,10 +8,10 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
- const calls=[];let noteExpires=false, finishPreview, denyRenewal=false, restored=false;
+ const calls=[];let noteExpires=false, finishPreview, finishDue, denyRenewal=false, restored=false;
  const answer=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
  const fetch=async(url,opt)=>{
   calls.push([url,opt]);
@@ -21,6 +21,7 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
   if(url==="api/renewal-setting")return opt.method==="POST"&&denyRenewal?answer(409,{}):answer(200,undoFixture&&!restored?{days:14,undoToken:"TEST-UNDO"}:{days:7,undoToken:null});
+  if(url==="api/renewal-due")return new Promise(resolve=>{finishDue=()=>resolve(answer(200,{referenceDate:"2026-12-14",days:7,members:[{id:"m2",name:"<가상 나래>",renewalDate:"2026-12-18"}]}));});
   if(url==="api/renewal-undo"){restored=true;return answer(200,{days:7,undoToken:null});}
   if(url==="api/renewal-preview?days=14")return answer(200,{referenceDate:"2026-12-14",previewToken:"TEST-PREVIEW",
    current:{days:7,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"}]},
@@ -42,7 +43,7 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
  };
  const document={documentElement:{dataset:{mode}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[]};
  vm.runInNewContext(app,{document,fetch,localStorage:{getItem:()=>null,setItem(){}},window:{confirm:()=>true}});
- return {ui,calls,finishPreview(){finishPreview();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;}};
+ return {ui,calls,finishPreview(){finishPreview();},finishDue(){finishDue();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;}};
 }
 const submit={preventDefault(){}};
 (async()=>{
@@ -189,5 +190,15 @@ const submit={preventDefault(){}};
  assert.equal(undoOwner.ui.renewalUndo.hidden,true);
  assert.deepEqual(JSON.parse(undoOwner.calls.at(-1)[1].body),{undoToken:"TEST-UNDO",confirm:true});
  assert.match(undoOwner.ui.renewalActiveDays.textContent,/7일/);
+ staffView(undoOwner.ui,"members");
+ assert.equal(undoOwner.ui.renewalDue.hidden,false);
+ staffView(undoOwner.ui,"schedule");undoOwner.finishDue();await tick();
+ assert.equal(undoOwner.ui.renewalDue.hidden,true);
+ assert.equal(undoOwner.ui.renewalDueRows.innerHTML,"");
+ staffView(undoOwner.ui,"members");undoOwner.finishDue();await tick();
+ assert.match(undoOwner.ui.renewalDueStatus.textContent,/7일 이내 1명/);
+ assert.match(undoOwner.ui.renewalDueRows.innerHTML,/&lt;가상 나래&gt;/);
+ assert.match(undoOwner.ui.memberList.innerHTML,/가람/);
+ assert.equal(shell.calls.some(([url])=>url==="api/renewal-due"),false);
  console.log("Staff UI: static/legacy fallback, fail closed, existing session, sign-in and clearing code, logout/re-login, scoped no-role request, expiry lock and DOM cleanup PASS.");
 })().catch(err=>{console.error(err);process.exitCode=1});

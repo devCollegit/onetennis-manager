@@ -176,6 +176,7 @@ let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 let importPhase="idle", importData=null, importEpoch=0;
 let renewalPhase="idle", renewalData=null, renewalEpoch=0, renewalDays=null, renewalUndoToken=null, renewalUndoOpen=false;
+let dueEpoch=0, duePhase="idle", dueData=null;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -223,7 +224,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();closeRenewalPreview();renewalDays=null;renewalUndoToken=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();closeRenewalPreview();clearRenewalDue();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -555,13 +556,46 @@ function switchView(v){
   if(v!=="schedule")closeWeekPreview();
   if(v!=="import-preview")closeImportPreview();
   if(v!=="renewal-preview")closeRenewalPreview();
+  if(v!=="members")clearRenewalDue();
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
   clear();render();
   if(v==="staff-access")void changeStaffAccess();
   if(v==="renewal-preview")void loadRenewalSetting();
+  if(v==="members"&&canManageStaff()&&duePhase==="idle")void loadRenewalDue();
 }
+function clearRenewalDue(){++dueEpoch;duePhase="idle";dueData=null;}
+function renderRenewalDue(){
+ const stat=$("renewalDueStatus"), rows=$("renewalDueRows"), retry=$("renewalDueRefresh");
+ if(!stat||!rows||!retry)return;
+ const visible=canManageStaff()&&view==="members";
+ show("renewalDue",visible);show("renewalDueRows",visible&&!!dueData?.members.length);
+ retry.disabled=duePhase==="loading";
+ rows.innerHTML="";
+ if(!visible){stat.textContent="";return;}
+ if(duePhase==="error"){stat.textContent="명단을 불러오지 못했습니다. 명단 새로고침을 눌러 주세요.";return;}
+ if(!dueData){stat.textContent="재등록 예정 명단을 확인하는 중입니다.";return;}
+ const {referenceDate,days,members}=dueData;
+ stat.textContent="가상 기준일 "+referenceDate+" · "+days+"일 이내 "+members.length+"명";
+ rows.innerHTML=members.map(m=>'<li><strong>'+esc(m.name)+'</strong> <time datetime="'+esc(m.renewalDate)+'">'+esc(m.renewalDate)+'</time></li>').join("");
+}
+async function loadRenewalDue(){
+ if(!canManageStaff()||view!=="members"||duePhase==="loading")return;
+ const epoch=++dueEpoch;duePhase="loading";dueData=null;renderRenewalDue();
+ try{
+  const data=await request("renewal-due");
+  if(epoch!==dueEpoch||!canManageStaff()||view!=="members")return;
+  if(![7,14].includes(data?.days)||typeof data.referenceDate!=="string"||!Array.isArray(data.members)||
+      !data.members.every(m=>typeof m?.name==="string"&&typeof m.renewalDate==="string"))throw new Error("명단 형식 오류");
+  dueData=data;duePhase="ready";
+ }catch{
+  if(epoch!==dueEpoch||!canManageStaff()||view!=="members")return;
+  duePhase="error";
+ }
+ renderRenewalDue();
+}
+$("renewalDueRefresh")?.addEventListener("click",()=>{void loadRenewalDue();});
 function renderAssignment(member){
  if(!staffMode||state?.role!=="admin"||typeof member.assignmentEditable!=="boolean")return "";
  const coach=esc(COACH[member.coach]||member.coach);
@@ -595,6 +629,7 @@ function render(){
    return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite" aria-atomic="true">'+esc(draftNote(m,draft))+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
  }).join("")+'</article>').join("");
  renderMembers();
+ renderRenewalDue();
  renderStaffAccess();
  renderWeekPreview();
  renderImportPreview();

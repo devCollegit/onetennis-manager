@@ -161,6 +161,39 @@ class RenewalPreviewTest(unittest.TestCase):
         coach = self.login("coach-b")
         self.assertEqual(403, self.call(path, {"confirm": True}, coach)[0])
 
+    def test_due_uses_only_current_setting_without_creating_or_consuming_tokens(self):
+        self.start()
+        path = "/api/renewal-due"
+        self.assertEqual(401, self.call(path)[0])
+        self.assertEqual(403, self.call(path, cookie=self.login("coach-a"))[0])
+        owner = self.login("admin")
+        original = self.db.read_bytes()
+        status, first, _ = self.call(path, cookie=owner)
+        self.assertEqual(200, status)
+        self.assertEqual({"referenceDate", "days", "members"}, set(first))
+        self.assertEqual(("2026-12-14", 7), (first["referenceDate"], first["days"]))
+        self.assertEqual(["m2", "m4", "m5"], [m["id"] for m in first["members"]])
+        self.assertTrue(all(set(m) == {"id", "name", "renewalDate"} for m in first["members"]))
+        self.assertEqual({}, self.staff.renewal_previews)
+        preview = self.call("/api/renewal-preview?days=14", cookie=owner)[1]["previewToken"]
+        for _ in range(2):
+            self.assertEqual(first, self.call(path, cookie=owner)[1])
+        self.assertEqual([preview], list(self.staff.renewal_previews))
+        applied = self.call("/api/renewal-setting", {"previewToken": preview, "confirm": True}, owner)[1]
+        status, expanded, _ = self.call(path, cookie=owner)
+        self.assertEqual(200, status)
+        self.assertEqual(14, expanded["days"])
+        self.assertEqual(["m2", "m4", "m5", "m1"], [m["id"] for m in expanded["members"]])
+        self.assertEqual(expanded, self.call(path, cookie=owner)[1])
+        status, _, _ = self.call("/api/renewal-undo", {"undoToken": applied["undoToken"], "confirm": True}, owner)
+        self.assertEqual(200, status)
+        self.assertEqual(first, self.call(path, cookie=owner)[1])
+        self.assertEqual(original, self.db.read_bytes())
+
+    def test_due_disabled_in_picker_demo(self):
+        self.start(enabled=False)
+        self.assertEqual(404, self.call("/api/renewal-due?role=admin")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

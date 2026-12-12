@@ -34,3 +34,9 @@ form#renewalPreviewForm{display:grid;gap:10px}
 .renewal-preview-grid h3,.renewal-preview-grid p{margin-bottom:.4rem}.renewal-preview-grid ul{margin:0;padding-left:1.2rem}
 .renewal-preview-grid small{color:#643b07}
 @media(max-width:520px){.renewal-preview-grid{grid-template-columns:1fr}#renewalPreviewRun{width:auto}}
+
+#renewalDue{margin:.75rem 0 1rem;max-width:100%;overflow-wrap:anywhere}
+#renewalDue h3{margin:0 0 .4rem}
+#renewalDueRows{margin:.5rem 0 .8rem;padding-left:1.2rem}
+#renewalDueRows li{padding:.15rem 0}
+#renewalDueRows time{font-size:.875rem;color:#365347}

@@ -441,6 +441,12 @@ class StaffDemo:
             self.renewal_owner(session)
             return self.renewal_snapshot()
 
+    def renewal_due(self, db, session):
+        with self.lock:
+            self.renewal_owner(session)
+            window = get_renewal_preview(db, self.renewal_days, self.renewal_days)
+            return {"referenceDate": window["referenceDate"], **window["current"]}
+
     def renewal_snapshot(self):
         return {"days": self.renewal_days, "undoToken": self.renewal_undo[0] if self.renewal_undo else None}
 
@@ -722,6 +728,9 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     if set(params) != {"days"} or params["days"] not in (["7"], ["14"]):
                         raise ApiError(400, "조회 기간은 7일 또는 14일 중 하나를 지정해 주세요.")
                     self.json_reply(200, staff_demo.renewal_preview(db, self.session_token(), int(params["days"][0])))
+                    return
+                if staff_demo is not None and method == "GET" and parsed.path == "/api/renewal-due":
+                    self.json_reply(200, staff_demo.renewal_due(db, self.session_token()))
                     return
                 if staff_demo is not None and parsed.path == "/api/renewal-setting" and method in {"GET", "POST"}:
                     session = self.session_token()
