@@ -8,7 +8,7 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a"}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
  const calls=[];let noteExpires=false, finishPreview;
@@ -20,6 +20,10 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
   if(url==="api/logout")return answer(204,null);
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
+  if(url==="api/renewal-preview?days=14")return answer(200,{referenceDate:"2026-12-14",
+   current:{days:7,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"}]},
+   proposed:{days:14,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"},{id:"m1",name:"가상 가람",renewalDate:"2026-12-28"}]},
+  });
   if(url==="api/import-preview")return new Promise(resolve=>{finishPreview=()=>resolve(answer(200,{summary:{valid:0,duplicate:1,invalid:1},rows:[
    {line:2,id:"m1",name:"가상회원 가람",status:"duplicate",issues:["existing_id"]},
    {line:3,id:"bad",name:"",status:"invalid",issues:["required"]},
@@ -119,6 +123,24 @@ const submit={preventDefault(){}};
  staffView(owner.ui,"schedule");
  assert.equal(owner.ui.importPreview.hidden,true);
  assert.equal(owner.ui.importPreviewRows.innerHTML,"");
+ assert.equal(standalone.ui.renewalPreviewTab.hidden,true);
+ assert.equal(legacy.ui.renewalPreviewTab.hidden,true);
+ assert.equal(session.ui.renewalPreviewTab.hidden,true);
+ assert.equal(owner.ui.renewalPreviewTab.hidden,false);
+ staffView(owner.ui,"renewal-preview");
+ const renewalCallCount=owner.calls.length;
+ owner.ui.renewalRequest.value="결제 금액을 바꿔줘";
+ await owner.ui.renewalPreviewForm.events.submit(submit);
+ assert.equal(owner.calls.length,renewalCallCount);
+ assert.match(owner.ui.renewalPreviewStatus.textContent,/지원하는 요청/);
+ owner.ui.renewalExamples.events.click({target:{closest:()=>({dataset:{days:"14"}})}});
+ await owner.ui.renewalPreviewForm.events.submit(submit);
+ assert.equal(owner.calls.at(-1)[0],"api/renewal-preview?days=14");
+ assert.equal(owner.calls.at(-1)[1].method,undefined);
+ assert.match(owner.ui.renewalPreviewResults.innerHTML,/가상 가람.*추가 표시/);
+ owner.ui.renewalPreviewClear.events.click();
+ assert.equal(owner.ui.renewalRequest.value,"");
+ assert.equal(owner.ui.renewalPreviewResults.innerHTML,"");
  staffView(owner.ui,"staff-access");await tick();
  assert.equal(owner.ui.staffAccess.hidden,false);assert.equal(owner.ui.attendanceHistory.hidden,true);
  assert.match(owner.ui.staffAccessControls.innerHTML,/코치 A/);assert.match(owner.ui.staffAccessAudit.innerHTML,/가람 담당 변경: 코치 A → 코치 B/);

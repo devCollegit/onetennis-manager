@@ -90,6 +90,31 @@ csv-invalid-1,,coach-b,-1,2027-02-30
 잘못된번호,가상 이관회원 일곱,coach-z,2,2027-01-29
 """
 
+RENEWAL_REFERENCE = date(2026, 12, 14)
+CURRENT_RENEWAL_DAYS = 7
+
+
+def get_renewal_preview(db, proposed_days):
+    reference = RENEWAL_REFERENCE.isoformat()
+    current_end = (RENEWAL_REFERENCE + timedelta(days=CURRENT_RENEWAL_DAYS)).isoformat()
+    proposed_end = (RENEWAL_REFERENCE + timedelta(days=proposed_days)).isoformat()
+    uri = Path(db).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
+        rows = [
+            {"id": member_id, "name": name, "renewalDate": renewal_date}
+            for member_id, name, renewal_date in conn.execute(
+                "SELECT id,name,next_renewal FROM members WHERE next_renewal BETWEEN ? AND ? "
+                "ORDER BY next_renewal,id",
+                (reference, proposed_end),
+            )
+        ]
+    return {
+        "referenceDate": reference,
+        "current": {"days": CURRENT_RENEWAL_DAYS,
+                    "members": [row for row in rows if row["renewalDate"] <= current_end]},
+        "proposed": {"days": proposed_days, "members": rows},
+    }
+
 
 def get_import_preview(db):
     reader = csv.DictReader(io.StringIO(IMPORT_SAMPLE))
@@ -614,6 +639,18 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     if self.get_role(parsed.query) != "admin":
                         raise ApiError(403, "운영자만 시트 이관을 미리 볼 수 있습니다.")
                     self.json_reply(200, get_import_preview(db))
+                    return
+                if staff_demo is not None and method == "GET" and parsed.path == "/api/renewal-preview":
+                    if self.get_role(parsed.query) != "admin":
+                        raise ApiError(403, "운영자만 재등록 표시를 미리 볼 수 있습니다.")
+                    try:
+                        params = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=2,
+                                          strict_parsing=True)
+                    except ValueError:
+                        params = {}
+                    if set(params) != {"days"} or params["days"] not in (["7"], ["14"]):
+                        raise ApiError(400, "조회 기간은 7일 또는 14일 중 하나를 지정해 주세요.")
+                    self.json_reply(200, get_renewal_preview(db, int(params["days"][0])))
                     return
                 if staff_demo is not None and (
                     method == "GET" and parsed.path == "/api/staff-access" or

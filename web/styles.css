@@ -26,3 +26,11 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 
 .import-status{margin:12px 0;color:var(--ink);font-weight:750}
 .import-preview-row small{color:#643b07;font-size:.85rem}
+
+form#renewalPreviewForm{display:grid;gap:10px}
+#renewalRequest{min-width:0;width:100%;min-height:44px;border:1px solid #acc6b7;border-radius:.5rem;padding:.45rem .65rem}
+.renewal-preview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.renewal-preview-grid .staff-panel{max-width:none;overflow-wrap:anywhere}
+.renewal-preview-grid h3,.renewal-preview-grid p{margin-bottom:.4rem}.renewal-preview-grid ul{margin:0;padding-left:1.2rem}
+.renewal-preview-grid small{color:#643b07}
+@media(max-width:520px){.renewal-preview-grid{grid-template-columns:1fr}#renewalPreviewRun{width:auto}}

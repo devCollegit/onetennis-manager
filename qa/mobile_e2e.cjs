@@ -203,12 +203,28 @@ async function runOperatorPreviewCase(browser, width) {
     await noHorizontalOverflow(admin,width,'CSV preview');
     await importer.getByRole('button',{name:'검사 취소',exact:true}).tap();
     assert.equal(await importer.locator('.import-preview-row').count(),0);
+    await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
+    const renewal = admin.locator('#renewalPreview');
+    const requestInput = renewal.getByLabel('가상 표시 요청');
+    await requestInput.fill('결제 금액을 변경해 줘');
+    await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
+    await renewal.getByText(/지원하는 요청은/).waitFor({state:'visible'});
     assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview']]);
+    await renewal.getByRole('button',{name:'14일 전부터',exact:true}).tap();
+    await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
+    await renewal.getByText('14일 범위 · 4명',{exact:true}).waitFor({state:'visible'});
+    assert.match(await renewal.locator('#renewalPreviewResults').textContent(),/7일 범위 · 3명/);
+    assert.equal(await renewal.getByText('추가 표시',{exact:true}).count(),1);
+    await noHorizontalOverflow(admin,width,'renewal preview');
+    await renewal.getByRole('button',{name:'미리보기 취소',exact:true}).tap();
+    assert.equal(await renewal.locator('.renewal-preview-grid').count(),0);
+    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-preview']]);
     const coach = await login('coach-a',server.coachCode);
     assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
     assert.ok(await coach.locator('#weekPreview').isHidden());
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
-    console.log(`${width}px PASS: operator-only read-only week/CSV previews, duplicate and conflict reasons, no overflow.`);
+    assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
+    console.log(`${width}px PASS: operator-only read-only week/CSV/renewal previews, duplicate and conflict reasons, no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }
