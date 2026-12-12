@@ -7,11 +7,11 @@ class Element {
  replaceChildren(){this.innerHTML="";} querySelectorAll(){return [];} setAttribute(){} focus(){} querySelector(){return {focus(){}};}
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-function boot(mode,cap,{initialRole="coach-a"}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays".split(" ");
+function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
- const calls=[];let noteExpires=false, finishPreview, denyRenewal=false;
+ const calls=[];let noteExpires=false, finishPreview, denyRenewal=false, restored=false;
  const answer=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
  const fetch=async(url,opt)=>{
   calls.push([url,opt]);
@@ -20,7 +20,8 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
   if(url==="api/logout")return answer(204,null);
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
-  if(url==="api/renewal-setting")return opt.method==="POST"&&denyRenewal?answer(409,{}):answer(200,{days:7});
+  if(url==="api/renewal-setting")return opt.method==="POST"&&denyRenewal?answer(409,{}):answer(200,undoFixture&&!restored?{days:14,undoToken:"TEST-UNDO"}:{days:7,undoToken:null});
+  if(url==="api/renewal-undo"){restored=true;return answer(200,{days:7,undoToken:null});}
   if(url==="api/renewal-preview?days=14")return answer(200,{referenceDate:"2026-12-14",previewToken:"TEST-PREVIEW",
    current:{days:7,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"}]},
    proposed:{days:14,members:[{id:"m2",name:"가상 나래",renewalDate:"2026-12-18"},{id:"m1",name:"가상 가람",renewalDate:"2026-12-28"}]},
@@ -174,5 +175,19 @@ const submit={preventDefault(){}};
  assert.match(owner.ui.staffAccessControls.innerHTML,/접속 없음/);
  await owner.ui.staffSignOut.events.click();
  assert.equal(owner.ui.staffAccessTab.hidden,true);assert.equal(owner.ui.staffAccessAudit.innerHTML,"");
+ const undoOwner=boot("server",200,{initialRole:"admin",undoFixture:true});await tick();
+ staffView(undoOwner.ui,"renewal-preview");await tick();
+ assert.equal(undoOwner.ui.renewalUndo.hidden,false);
+ undoOwner.ui.renewalUndo.events.click();
+ assert.equal(undoOwner.ui.renewalUndoPanel.hidden,false);
+ assert.match(undoOwner.ui.renewalUndoPrompt.textContent,/현재 14일에서 직전 7일/);
+ undoOwner.ui.renewalUndoCancel.events.click();
+ assert.equal(undoOwner.ui.renewalUndoPanel.hidden,true);
+ assert.equal(undoOwner.calls.filter(([url])=>url==="api/renewal-undo").length,0);
+ undoOwner.ui.renewalUndo.events.click();
+ await undoOwner.ui.renewalUndoConfirm.events.click();
+ assert.equal(undoOwner.ui.renewalUndo.hidden,true);
+ assert.deepEqual(JSON.parse(undoOwner.calls.at(-1)[1].body),{undoToken:"TEST-UNDO",confirm:true});
+ assert.match(undoOwner.ui.renewalActiveDays.textContent,/7일/);
  console.log("Staff UI: static/legacy fallback, fail closed, existing session, sign-in and clearing code, logout/re-login, scoped no-role request, expiry lock and DOM cleanup PASS.");
 })().catch(err=>{console.error(err);process.exitCode=1});

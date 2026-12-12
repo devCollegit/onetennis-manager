@@ -88,6 +88,7 @@ class RenewalPreviewTest(unittest.TestCase):
         self.start(enabled=False)
         self.assertEqual(404, self.call("/api/renewal-preview?days=7&role=admin")[0])
         self.assertEqual(404, self.call("/api/renewal-setting")[0])
+        self.assertEqual(404, self.call("/api/renewal-undo", {"confirm": True})[0])
 
     def test_confirmed_apply_changes_display_only_and_rejects_stale_or_replayed_preview(self):
         self.start()
@@ -97,14 +98,15 @@ class RenewalPreviewTest(unittest.TestCase):
         prep = lambda days: self.call(f"/api/renewal-preview?days={days}", cookie=owner)[1]
         proposed = prep(14)
         stale = prep(7)
-        self.assertEqual({"days": 7}, self.call(path, cookie=owner)[1])
+        self.assertEqual({"days": 7, "undoToken": None}, self.call(path, cookie=owner)[1])
         self.assertEqual(400, self.call(path, {"previewToken": proposed["previewToken"], "confirm": False}, owner)[0])
         self.assertEqual(409, self.call(path, {"confirm": True}, owner)[0])
-        self.assertEqual({"days": 7}, self.call(path, cookie=owner)[1])
+        self.assertEqual({"days": 7, "undoToken": None}, self.call(path, cookie=owner)[1])
         payload = {"previewToken": proposed["previewToken"], "confirm": True}
         status, data, _ = self.call(path, payload, owner)
-        self.assertEqual((200, {"days": 14}), (status, data))
-        self.assertEqual({"days": 14}, self.call(path, cookie=owner)[1])
+        self.assertEqual((200, 14), (status, data["days"]))
+        self.assertIsInstance(data["undoToken"], str)
+        self.assertEqual(data, self.call(path, cookie=owner)[1])
         self.assertEqual(409, self.call(path, payload, owner)[0])
         self.assertEqual(409, self.call(path, {"previewToken": stale["previewToken"], "confirm": True}, owner)[0])
         narrower = prep(7)
@@ -123,10 +125,41 @@ class RenewalPreviewTest(unittest.TestCase):
         token = self.call("/api/renewal-preview?days=14", cookie=owner)[1]["previewToken"]
         self.now = RENEWAL_PREVIEW_SECONDS
         self.assertEqual(409, self.call(path, {"previewToken": token, "confirm": True}, owner)[0])
-        self.assertEqual({"days": 7}, self.call(path, cookie=owner)[1])
+        self.assertEqual({"days": 7, "undoToken": None}, self.call(path, cookie=owner)[1])
         current = self.call("/api/renewal-preview?days=14", cookie=owner)[1]["previewToken"]
         self.assertEqual(200, self.call("/api/logout", {}, owner)[0])
         self.assertEqual(401, self.call(path, {"previewToken": current, "confirm": True}, owner)[0])
+
+    def test_undo_restores_only_latest_change_and_invalidates_preview(self):
+        self.start()
+        owner = self.login("admin")
+        source = self.db.read_bytes()
+        setting, undo = "/api/renewal-setting", "/api/renewal-undo"
+        preview = lambda days: self.call(f"/api/renewal-preview?days={days}", cookie=owner)[1]["previewToken"]
+        apply = lambda token: self.call(setting, {"previewToken": token, "confirm": True}, owner)[:2]
+        restore = lambda token: self.call(undo, {"undoToken": token, "confirm": True}, owner)[:2]
+        self.assertEqual((200, {"days": 7, "undoToken": None}), apply(preview(7)))
+        self.assertEqual(409, self.call(undo, {"confirm": True}, owner)[0])
+        _, first = apply(preview(14))
+        self.assertEqual(first, self.call(setting, cookie=owner)[1])
+        self.assertEqual((200, first), apply(preview(14)))
+        _, second = apply(preview(7))
+        self.assertNotEqual(first["undoToken"], second["undoToken"])
+        self.assertEqual(409, restore(first["undoToken"])[0])
+        still_pending = preview(14)
+        self.assertEqual(400, self.call(undo, {"undoToken": second["undoToken"], "confirm": 1}, owner)[0])
+        self.assertEqual((200, {"days": 14, "undoToken": None}), restore(second["undoToken"]))
+        self.assertEqual((14, None), tuple(self.call(setting, cookie=owner)[1].values()))
+        self.assertEqual(409, restore(second["undoToken"])[0])
+        self.assertEqual(409, apply(still_pending)[0])
+        self.assertEqual(source, self.db.read_bytes())
+
+    def test_undo_requires_staff_admin(self):
+        self.start()
+        path = "/api/renewal-undo"
+        self.assertEqual(401, self.call(path, {"confirm": True})[0])
+        coach = self.login("coach-b")
+        self.assertEqual(403, self.call(path, {"confirm": True}, coach)[0])
 
 
 if __name__ == "__main__":

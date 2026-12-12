@@ -208,8 +208,12 @@ async function runOperatorPreviewCase(browser, width) {
     const requestInput = renewal.getByLabel('가상 표시 요청');
     const approve = renewal.getByRole('button',{name:'이 범위로 승인·적용',exact:true});
     const active = renewal.locator('#renewalActiveDays');
+    const undo = renewal.getByRole('button',{name:'직전 표시 변경 되돌리기',exact:true});
+    const cancelUndo = renewal.getByRole('button',{name:'되돌리기 취소',exact:true});
+    const restore = renewal.getByRole('button',{name:'직전 범위로 복원',exact:true});
     await renewal.getByText('현재 적용된 범위: 7일 (가상)',{exact:true}).waitFor({state:'visible'});
     assert.ok(await admin.locator('#renewalApply').isHidden());
+    assert.equal(await undo.count(),0);
     await requestInput.fill('결제 금액을 변경해 줘');
     await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
     await renewal.getByText(/지원하는 요청은/).waitFor({state:'visible'});
@@ -250,12 +254,40 @@ async function runOperatorPreviewCase(browser, width) {
     assert.equal(requests.filter(([method,pathname])=>method==='GET'&&pathname==='/api/renewal-setting').length,2);
     assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting']]);
     await noHorizontalOverflow(admin,width,'reloaded renewal setting');
+    await inViewport(undo,admin,width,'renewal undo control');
+    await undo.tap();
+    await inViewport(cancelUndo,admin,width,'renewal undo cancel');
+    await inViewport(restore,admin,width,'renewal restore control');
+    await noHorizontalOverflow(admin,width,'undo confirmation');
+    await cancelUndo.tap();
+    await restore.waitFor({state:'hidden'});
+    assert.equal(await active.textContent(),'현재 적용된 범위: 14일 (가상)');
+    assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting']]);
+
+    await undo.tap();await restore.waitFor({state:'visible'});
+    const restoring=admin.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/renewal-undo');
+    await restore.tap();
+    const restorePayload=(await restoring).postDataJSON();
+    assert.equal(typeof restorePayload.undoToken,'string');
+    assert.ok(restorePayload.undoToken.length);
+    assert.equal(restorePayload.confirm,true);
+    await renewal.getByText('직전 가상 표시 범위로 되돌렸습니다.',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await active.textContent(),'현재 적용된 범위: 7일 (가상)');
+    await undo.waitFor({state:'hidden'});
+    assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting'],['POST','/api/renewal-undo']]);
+    await noHorizontalOverflow(admin,width,'restored renewal setting');
+
+    await admin.reload();
+    await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
+    await renewal.getByText('현재 적용된 범위: 7일 (가상)',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await undo.count(),0);
+    assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting'],['POST','/api/renewal-undo']]);
     const coach = await login('coach-a',server.coachCode);
     assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
     assert.ok(await coach.locator('#weekPreview').isHidden());
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
     assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
-    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, no overflow.`);
+    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }

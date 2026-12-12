@@ -424,6 +424,7 @@ class StaffDemo:
         self.renewal_days = CURRENT_RENEWAL_DAYS
         self.renewal_revision = 0
         self.renewal_previews = {}
+        self.renewal_undo = None
         for role in COACH_ROLES:
             self.invites[role] = self.expiry()
 
@@ -438,7 +439,10 @@ class StaffDemo:
     def renewal_setting(self, session):
         with self.lock:
             self.renewal_owner(session)
-            return {"days": self.renewal_days}
+            return self.renewal_snapshot()
+
+    def renewal_snapshot(self):
+        return {"days": self.renewal_days, "undoToken": self.renewal_undo[0] if self.renewal_undo else None}
 
     def renewal_preview(self, db, session, days):
         with self.lock:
@@ -469,10 +473,27 @@ class StaffDemo:
                 raise ApiError(409, "미리보기가 만료되었거나 사용할 수 없습니다. 다시 미리 보세요.")
             self.renewal_previews.pop(token)
             if entry[2] != self.renewal_days:
+                self.renewal_undo = (secrets.token_urlsafe(32), self.renewal_days)
                 self.renewal_days = entry[2]
                 self.renewal_revision += 1
                 self.renewal_previews.clear()
-            return {"days": self.renewal_days}
+            return self.renewal_snapshot()
+
+    def undo_renewal(self, session, data):
+        with self.lock:
+            self.renewal_owner(session)
+            if not isinstance(data, dict) or set(data) - {"undoToken", "confirm"} or data.get("confirm") is not True:
+                raise ApiError(400, "되돌리려면 변경을 승인해 주세요.")
+            token = data.get("undoToken")
+            if token is not None and (not isinstance(token, str) or len(token) > 128):
+                raise ApiError(400, "되돌리기 요청 형식을 확인해 주세요.")
+            if not self.renewal_undo or token != self.renewal_undo[0]:
+                raise ApiError(409, "되돌릴 수 있는 최신 변경이 없습니다. 현재 설정을 다시 확인해 주세요.")
+            self.renewal_days = self.renewal_undo[1]
+            self.renewal_undo = None
+            self.renewal_revision += 1
+            self.renewal_previews.clear()
+            return self.renewal_snapshot()
 
     def invalidate_sessions(self, role):
         for token, (session_role, _) in list(self.sessions.items()):
@@ -646,7 +667,7 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                 parsed = urlsplit(self.path)
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
                 staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite",
-                                              "/api/staff-revoke", "/api/renewal-setting"}
+                                              "/api/staff-revoke", "/api/renewal-setting", "/api/renewal-undo"}
                 writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note}
                 if staff_demo is not None:
                     writers["/api/member-assignment"] = save_member_assignment
@@ -708,6 +729,11 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     reply = (staff_demo.renewal_setting(session) if method == "GET"
                              else staff_demo.apply_renewal(session, self.get_json(1024)))
                     self.json_reply(200, reply)
+                    return
+                if staff_demo is not None and method == "POST" and parsed.path == "/api/renewal-undo":
+                    session = self.session_token()
+                    staff_demo.renewal_owner(session)
+                    self.json_reply(200, staff_demo.undo_renewal(session, self.get_json(1024)))
                     return
                 if staff_demo is not None and (
                     method == "GET" and parsed.path == "/api/staff-access" or
