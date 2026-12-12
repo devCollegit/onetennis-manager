@@ -177,6 +177,7 @@ let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 let importPhase="idle", importData=null, importEpoch=0;
 let renewalPhase="idle", renewalData=null, renewalEpoch=0, renewalDays=null, renewalUndoToken=null, renewalUndoOpen=false;
 let dueEpoch=0, duePhase="idle", dueData=null;
+let renewalHistoryEpoch=0, renewalHistoryPhase="idle", renewalHistoryEntries=[];
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -224,7 +225,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();closeRenewalPreview();clearRenewalDue();renewalDays=null;renewalUndoToken=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -424,6 +425,41 @@ $("importPreviewClear")?.addEventListener("click",()=>{
  if(!canManageStaff()||view!=="import-preview")return;
  closeImportPreview();renderImportPreview();$("importPreviewRun")?.focus();
 });
+function clearRenewalHistory(){
+ ++renewalHistoryEpoch;renewalHistoryPhase="idle";renewalHistoryEntries=[];
+}
+function renderRenewalHistory(){
+ const status=$("renewalHistoryStatus"), rows=$("renewalHistoryRows");
+ if(!status||!rows)return;
+ const visible=canManageStaff()&&view==="renewal-preview";
+ show("renewalHistory",visible);
+ show("renewalHistoryRows",visible&&renewalHistoryEntries.length>0);
+ show("renewalHistoryRetry",visible&&renewalHistoryPhase==="error");
+ rows.innerHTML="";
+ if(!visible){status.textContent="";return;}
+ status.textContent=renewalHistoryPhase==="error"?"이력을 불러오지 못했습니다.":renewalHistoryPhase!=="ready"?"표시 변경 이력을 확인하는 중입니다.":renewalHistoryEntries.length?"최근 "+renewalHistoryEntries.length+"건":"아직 표시 범위를 바꾼 이력이 없습니다.";
+ rows.innerHTML=renewalHistoryEntries.map(e=>{
+  const date=new Date(e.at);
+  const at=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(date);
+  return '<li><strong>'+ (e.action==="apply"?"적용":"되돌리기") +'</strong> <span>'+esc(e.beforeDays)+'일 → '+esc(e.afterDays)+'일</span><br><time datetime="'+esc(e.at)+'">'+esc(at)+'</time></li>';
+ }).join("");
+}
+async function loadRenewalHistory(){
+ if(!canManageStaff()||view!=="renewal-preview"||!$("renewalHistory"))return;
+ const epoch=++renewalHistoryEpoch;
+ renewalHistoryPhase="loading";renewalHistoryEntries=[];renderRenewalHistory();
+ try{
+  const data=await request("renewal-history");
+  if(epoch!==renewalHistoryEpoch||!canManageStaff()||view!=="renewal-preview")return;
+  if(!Array.isArray(data?.entries)||data.entries.length>20||!data.entries.every(e=>["apply","undo"].includes(e?.action)&&[7,14].includes(e.beforeDays)&&[7,14].includes(e.afterDays)&&e.beforeDays!==e.afterDays&&typeof e.at==="string"&&Number.isFinite(Date.parse(e.at))))throw new Error("이력 형식 오류");
+  renewalHistoryEntries=data.entries;renewalHistoryPhase="ready";
+ }catch{
+  if(epoch!==renewalHistoryEpoch||!canManageStaff()||view!=="renewal-preview")return;
+  renewalHistoryPhase="error";
+ }
+ renderRenewalHistory();
+}
+$("renewalHistoryRetry")?.addEventListener("click",()=>{void loadRenewalHistory();});
 function renewalExample(days){return "재등록 예정 회원을 "+days+"일 전부터 보여줘";}
 function closeRenewalPreview(clearInput=true){
  renewalEpoch++;renewalPhase="idle";renewalData=null;renewalUndoOpen=false;
@@ -519,7 +555,7 @@ $("renewalApply")?.addEventListener("click",async ()=>{
   renewalData=null;renewalPhase="applyError";renewalDays=null;renewalUndoToken=null;
   void loadRenewalSetting();
  }finally{busy=false;}
- renderRenewalPreview();
+ renderRenewalPreview();void loadRenewalHistory();
 });
 $("renewalUndo")?.addEventListener("click",()=>{
  if(!canManageStaff()||view!=="renewal-preview"||busy||!renewalUndoToken||renewalDays===null||renewalPhase==="loading")return;
@@ -544,7 +580,7 @@ $("renewalUndoConfirm")?.addEventListener("click",async ()=>{
   renewalUndoToken=null;renewalDays=null;renewalPhase="undoError";
   void loadRenewalSetting();
  }finally{busy=false;renewalUndoOpen=false;}
- renderRenewalPreview();$("renewalPreviewRun")?.focus();
+ renderRenewalPreview();void loadRenewalHistory();$("renewalPreviewRun")?.focus();
 });
 $("renewalPreviewClear")?.addEventListener("click",()=>{
  if(!canManageStaff()||view!=="renewal-preview"||busy||renewalUndoOpen)return;
@@ -555,14 +591,14 @@ function switchView(v){
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   if(v!=="schedule")closeWeekPreview();
   if(v!=="import-preview")closeImportPreview();
-  if(v!=="renewal-preview")closeRenewalPreview();
+  if(v!=="renewal-preview"){closeRenewalPreview();clearRenewalHistory();}
   if(v!=="members")clearRenewalDue();
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
   clear();render();
   if(v==="staff-access")void changeStaffAccess();
-  if(v==="renewal-preview")void loadRenewalSetting();
+  if(v==="renewal-preview"){void loadRenewalSetting();void loadRenewalHistory();}
   if(v==="members"&&canManageStaff()&&duePhase==="idle")void loadRenewalDue();
 }
 function clearRenewalDue(){++dueEpoch;duePhase="idle";dueData=null;}
@@ -634,6 +670,7 @@ function render(){
  renderWeekPreview();
  renderImportPreview();
  renderRenewalPreview();
+ renderRenewalHistory();
  const history=$("attendanceHistory"), list=$("historyList");
  if(history&&list){
   history.hidden=view!=="schedule"||!Array.isArray(state?.history);

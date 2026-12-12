@@ -8,7 +8,7 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh renewalHistory renewalHistoryRows renewalHistoryStatus renewalHistoryRetry".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
  const calls=[];let noteExpires=false, finishPreview, finishDue, denyRenewal=false, restored=false;
@@ -21,6 +21,10 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
   if(url==="api/renewal-setting")return opt.method==="POST"&&denyRenewal?answer(409,{}):answer(200,undoFixture&&!restored?{days:14,undoToken:"TEST-UNDO"}:{days:7,undoToken:null});
+  if(url==="api/renewal-history")return answer(200,{entries:undoFixture?(restored?[
+   {action:"undo",beforeDays:14,afterDays:7,at:"2026-12-12T10:34:00Z"},
+   {action:"apply",beforeDays:7,afterDays:14,at:"2026-12-12T10:33:00Z"},
+  ]:[{action:"apply",beforeDays:7,afterDays:14,at:"2026-12-12T10:33:00Z"}]):[]});
   if(url==="api/renewal-due")return new Promise(resolve=>{finishDue=()=>resolve(answer(200,{referenceDate:"2026-12-14",days:7,members:[{id:"m2",name:"<가상 나래>",renewalDate:"2026-12-18"}]}));});
   if(url==="api/renewal-undo"){restored=true;return answer(200,{days:7,undoToken:null});}
   if(url==="api/renewal-preview?days=14")return answer(200,{referenceDate:"2026-12-14",previewToken:"TEST-PREVIEW",
@@ -179,6 +183,7 @@ const submit={preventDefault(){}};
  const undoOwner=boot("server",200,{initialRole:"admin",undoFixture:true});await tick();
  staffView(undoOwner.ui,"renewal-preview");await tick();
  assert.equal(undoOwner.ui.renewalUndo.hidden,false);
+ assert.match(undoOwner.ui.renewalHistoryRows.innerHTML,/적용.*7일 → 14일/);
  undoOwner.ui.renewalUndo.events.click();
  assert.equal(undoOwner.ui.renewalUndoPanel.hidden,false);
  assert.match(undoOwner.ui.renewalUndoPrompt.textContent,/현재 14일에서 직전 7일/);
@@ -188,7 +193,10 @@ const submit={preventDefault(){}};
  undoOwner.ui.renewalUndo.events.click();
  await undoOwner.ui.renewalUndoConfirm.events.click();
  assert.equal(undoOwner.ui.renewalUndo.hidden,true);
- assert.deepEqual(JSON.parse(undoOwner.calls.at(-1)[1].body),{undoToken:"TEST-UNDO",confirm:true});
+ const undoWrite=undoOwner.calls.find(([url])=>url==="api/renewal-undo");
+ assert.deepEqual(JSON.parse(undoWrite[1].body),{undoToken:"TEST-UNDO",confirm:true});
+ await tick();
+ assert.match(undoOwner.ui.renewalHistoryRows.innerHTML,/되돌리기.*14일 → 7일.*적용.*7일 → 14일/);
  assert.match(undoOwner.ui.renewalActiveDays.textContent,/7일/);
  staffView(undoOwner.ui,"members");
  assert.equal(undoOwner.ui.renewalDue.hidden,false);

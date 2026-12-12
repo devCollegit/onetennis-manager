@@ -194,6 +194,57 @@ class RenewalPreviewTest(unittest.TestCase):
         self.start(enabled=False)
         self.assertEqual(404, self.call("/api/renewal-due?role=admin")[0])
 
+    def test_history_only_tracks_effective_apply_and_undo(self):
+        self.start()
+        history = "/api/renewal-history"
+        self.assertEqual(401, self.call(history)[0])
+        self.assertEqual(403, self.call(history, cookie=self.login("coach-a"))[0])
+        owner = self.login("admin")
+        source = self.db.read_bytes()
+        self.assertEqual({"entries": []}, self.call(history, cookie=owner)[1])
+        preview = lambda days: self.call(f"/api/renewal-preview?days={days}", cookie=owner)[1]["previewToken"]
+        apply = lambda token: self.call("/api/renewal-setting",
+                                        {"previewToken": token, "confirm": True}, owner)
+        apply(preview(7))
+        token = preview(14)
+        self.assertEqual(400, self.call("/api/renewal-setting", {"previewToken": token, "confirm": False}, owner)[0])
+        self.assertEqual({"entries": []}, self.call(history, cookie=owner)[1])
+        result = apply(token)[1]
+        self.assertEqual(409, apply(token)[0])
+        undo = {"undoToken": result["undoToken"], "confirm": True}
+        self.assertEqual(200, self.call("/api/renewal-undo", undo, owner)[0])
+        self.assertEqual(409, self.call("/api/renewal-undo", undo, owner)[0])
+        status, body, _ = self.call(history, cookie=owner)
+        self.assertEqual(200, status)
+        self.assertEqual({"entries"}, set(body))
+        self.assertEqual([("undo", 14, 7), ("apply", 7, 14)],
+                         [(e["action"], e["beforeDays"], e["afterDays"]) for e in body["entries"]])
+        for e in body["entries"]:
+            self.assertEqual({"action", "beforeDays", "afterDays", "at"}, set(e))
+            self.assertTrue(e["at"].endswith("+00:00"))
+        self.assertEqual(source, self.db.read_bytes())
+
+    def test_history_capped_at_twenty(self):
+        self.start()
+        owner = self.login("admin")
+        # Add an oldest undo followed by over twenty applies so we can verify
+        # the distinctive oldest action is dropped rather than returning the first 20.
+        token = self.call("/api/renewal-preview?days=14", cookie=owner)[1]["previewToken"]
+        applied = self.call("/api/renewal-setting", {"previewToken": token, "confirm": True}, owner)[1]
+        self.call("/api/renewal-undo", {"undoToken": applied["undoToken"], "confirm": True}, owner)
+        for index in range(21):
+            proposed = 14 if index % 2 == 0 else 7
+            token = self.call(f"/api/renewal-preview?days={proposed}", cookie=owner)[1]["previewToken"]
+            self.assertEqual(200, self.call("/api/renewal-setting", {"previewToken": token, "confirm": True}, owner)[0])
+        entries = self.call("/api/renewal-history", cookie=owner)[1]["entries"]
+        self.assertEqual(20, len(entries))
+        self.assertTrue(all(e["action"] == "apply" for e in entries))
+        self.assertEqual([14, 7] * 10, [e["afterDays"] for e in entries])
+
+    def test_history_disabled_in_picker_demo(self):
+        self.start(enabled=False)
+        self.assertEqual(404, self.call("/api/renewal-history?role=admin")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

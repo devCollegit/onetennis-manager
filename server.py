@@ -425,6 +425,7 @@ class StaffDemo:
         self.renewal_revision = 0
         self.renewal_previews = {}
         self.renewal_undo = None
+        self.renewal_history = []
         for role in COACH_ROLES:
             self.invites[role] = self.expiry()
 
@@ -446,6 +447,20 @@ class StaffDemo:
             self.renewal_owner(session)
             window = get_renewal_preview(db, self.renewal_days, self.renewal_days)
             return {"referenceDate": window["referenceDate"], **window["current"]}
+
+    def get_renewal_history(self, session):
+        with self.lock:
+            self.renewal_owner(session)
+            return {"entries": list(self.renewal_history)}
+
+    def record_renewal_change(self, action, before, after):
+        self.renewal_history.insert(0, {
+            "action": action,
+            "beforeDays": before,
+            "afterDays": after,
+            "at": datetime.now(timezone.utc).isoformat(),
+        })
+        del self.renewal_history[20:]
 
     def renewal_snapshot(self):
         return {"days": self.renewal_days, "undoToken": self.renewal_undo[0] if self.renewal_undo else None}
@@ -479,6 +494,7 @@ class StaffDemo:
                 raise ApiError(409, "미리보기가 만료되었거나 사용할 수 없습니다. 다시 미리 보세요.")
             self.renewal_previews.pop(token)
             if entry[2] != self.renewal_days:
+                self.record_renewal_change("apply", self.renewal_days, entry[2])
                 self.renewal_undo = (secrets.token_urlsafe(32), self.renewal_days)
                 self.renewal_days = entry[2]
                 self.renewal_revision += 1
@@ -495,6 +511,7 @@ class StaffDemo:
                 raise ApiError(400, "되돌리기 요청 형식을 확인해 주세요.")
             if not self.renewal_undo or token != self.renewal_undo[0]:
                 raise ApiError(409, "되돌릴 수 있는 최신 변경이 없습니다. 현재 설정을 다시 확인해 주세요.")
+            self.record_renewal_change("undo", self.renewal_days, self.renewal_undo[1])
             self.renewal_days = self.renewal_undo[1]
             self.renewal_undo = None
             self.renewal_revision += 1
@@ -731,6 +748,9 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     return
                 if staff_demo is not None and method == "GET" and parsed.path == "/api/renewal-due":
                     self.json_reply(200, staff_demo.renewal_due(db, self.session_token()))
+                    return
+                if staff_demo is not None and method == "GET" and parsed.path == "/api/renewal-history":
+                    self.json_reply(200, staff_demo.get_renewal_history(self.session_token()))
                     return
                 if staff_demo is not None and parsed.path == "/api/renewal-setting" and method in {"GET", "POST"}:
                     session = self.session_token()

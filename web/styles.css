@@ -40,3 +40,7 @@ form#renewalPreviewForm{display:grid;gap:10px}
 #renewalDueRows{margin:.5rem 0 .8rem;padding-left:1.2rem}
 #renewalDueRows li{padding:.15rem 0}
 #renewalDueRows time{font-size:.875rem;color:#365347}
+
+#renewalHistory{margin:1rem 0;max-width:100%;overflow-wrap:anywhere}
+#renewalHistory h3{margin:0 0 .4rem}
+#renewalHistoryRows time{font-size:.84rem;color:#475645}

@@ -233,16 +233,22 @@ async function runOperatorPreviewCase(browser, width) {
     const requestInput = renewal.getByLabel('가상 표시 요청');
     const approve = renewal.getByRole('button',{name:'이 범위로 승인·적용',exact:true});
     const active = renewal.locator('#renewalActiveDays');
+    const renewalHistory = renewal.locator('#renewalHistory');
+    const renewalHistoryRows = renewalHistory.locator('#renewalHistoryRows li');
     const undo = renewal.getByRole('button',{name:'직전 표시 변경 되돌리기',exact:true});
     const cancelUndo = renewal.getByRole('button',{name:'되돌리기 취소',exact:true});
     const restore = renewal.getByRole('button',{name:'직전 범위로 복원',exact:true});
     await renewal.getByText('현재 적용된 범위: 7일 (가상)',{exact:true}).waitFor({state:'visible'});
     assert.ok(await admin.locator('#renewalApply').isHidden());
     assert.equal(await undo.count(),0);
+    await renewalHistory.getByText('아직 표시 범위를 바꾼 이력이 없습니다.',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await renewalHistoryRows.count(),0);
+    assert.deepEqual(requests.filter(([,pathname])=>pathname==='/api/renewal-history'),[['GET','/api/renewal-history']]);
+    const otherRequests=()=>requests.filter(([,pathname])=>pathname!=='/api/renewal-history');
     await requestInput.fill('결제 금액을 변경해 줘');
     await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
     await renewal.getByText(/지원하는 요청은/).waitFor({state:'visible'});
-    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-setting']]);
+    assert.deepEqual(otherRequests(),[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-setting']]);
     await renewal.getByRole('button',{name:'14일 전부터',exact:true}).tap();
     await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
     await renewal.getByText('14일 범위 · 4명',{exact:true}).waitFor({state:'visible'});
@@ -256,7 +262,7 @@ async function runOperatorPreviewCase(browser, width) {
     assert.equal(await requestInput.inputValue(),'');
     assert.ok(await admin.locator('#renewalApply').isHidden());
     assert.equal(await active.textContent(),'현재 적용된 범위: 7일 (가상)');
-    assert.deepEqual(requests,[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-setting'],['GET','/api/renewal-preview']]);
+    assert.deepEqual(otherRequests(),[['GET','/api/week-preview'],['GET','/api/import-preview'],['GET','/api/renewal-setting'],['GET','/api/renewal-preview']]);
 
     await renewal.getByRole('button',{name:'14일 전부터',exact:true}).tap();
     await renewal.getByRole('button',{name:'비교 미리보기',exact:true}).tap();
@@ -309,6 +315,13 @@ async function runOperatorPreviewCase(browser, width) {
     await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
     await renewal.getByText('현재 적용된 범위: 7일 (가상)',{exact:true}).waitFor({state:'visible'});
     assert.equal(await undo.count(),0);
+    await renewalHistoryRows.filter({hasText:'14일 → 7일'}).waitFor({state:'visible'});
+    const logged=await renewalHistoryRows.allTextContents();
+    assert.equal(logged.length,2);
+    assert.match(logged[0],/되돌리기/);assert.match(logged[0],/14일 → 7일/);
+    assert.match(logged[1],/적용/);assert.match(logged[1],/7일 → 14일/);
+    assert.ok(requests.filter(([,pathname])=>pathname==='/api/renewal-history').every(([method])=>method==='GET'));
+    await noHorizontalOverflow(admin,width,'owner renewal history');
     assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting'],['POST','/api/renewal-undo']]);
     const coach = await login('coach-a',server.coachCode);
     assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
@@ -316,12 +329,13 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
     assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
     const coachDueRequests=[];
-    coach.on('request',r=>{if(new URL(r.url()).pathname==='/api/renewal-due')coachDueRequests.push(r.method());});
+    coach.on('request',r=>{const requestPath=new URL(r.url()).pathname;if(['/api/renewal-due','/api/renewal-history'].includes(requestPath))coachDueRequests.push(requestPath);});
     await coach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
     await coach.locator('#memberList').getByText('가상회원 가람',{exact:true}).waitFor({state:'visible'});
     assert.ok(await coach.locator('#renewalDue').isHidden());
+    assert.ok(await coach.locator('#renewalHistory').isHidden());
     assert.deepEqual(coachDueRequests,[]);
-    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3 separate from search, no overflow.`);
+    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3, newest-first history only for owner, no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }
