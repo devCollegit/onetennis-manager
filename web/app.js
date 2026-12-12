@@ -173,6 +173,7 @@ let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
+let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -220,7 +221,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -329,9 +330,58 @@ $("staffAccess")?.addEventListener("click",e=>{
  const b=e.target.closest("[data-access-action]");
  if(b)void changeStaffAccess(b.dataset.accessAction,b.dataset.coach);
 });
+function closeWeekPreview(){
+ weekEpoch++;weekOpen=false;weekData=null;weekError=false;
+}
+function weekDay(iso){
+ const d=new Date(iso+"T00:00:00Z");
+ return Number.isNaN(d.valueOf())?iso:new Intl.DateTimeFormat("ko-KR",{timeZone:"UTC",month:"numeric",day:"numeric",weekday:"short"}).format(d);
+}
+function weekEnd(time,duration){
+ const [h,m]=time.split(":").map(Number), end=60*h+m+duration;
+ return String(Math.floor(end/60)).padStart(2,"0")+":"+String(end%60).padStart(2,"0");
+}
+function renderWeekPreview(){
+ const toggle=$("weekPreviewToggle"), status=$("weekPreviewStatus"), rows=$("weekPreviewRows");
+ if(!toggle||!status||!rows)return;
+ const allowed=canManageStaff()&&view==="schedule";
+ toggle.hidden=!allowed;toggle.setAttribute("aria-expanded",String(allowed&&weekOpen));
+ toggle.textContent=weekOpen?"미리보기 닫기":"다음 주 미리보기";
+ show("weekPreview",allowed&&weekOpen);
+ if(!allowed||!weekOpen){status.textContent="";rows.replaceChildren();return;}
+ if(weekError){status.textContent="미리보기를 불러오지 못했습니다. 닫은 뒤 다시 열어 주세요.";rows.replaceChildren();return;}
+ if(!weekData){status.textContent="다음 주 가상 일정을 불러오는 중입니다.";rows.replaceChildren();return;}
+ const entries=weekData.entries, count=entries.filter(e=>e.conflicts.length).length;
+ status.textContent=weekDay(weekData.weekStart)+" ~ "+weekDay(weekData.weekEnd)+" · 가상 일정 "+entries.length+"건 · 겹치는 일정 "+count+"건";
+ const index=new Map(entries.map(e=>[e.id,e]));
+ rows.innerHTML=entries.length?'<ol class="week-preview-list">'+entries.map(e=>{
+   const notes=e.conflicts.map(c=>{
+    const other=index.get(c.otherId), target=other?"미리보기 "+other.time+" "+other.title:"이미 등록된 수업";
+    return '<li>'+esc((c.resource==="coach"?"코치":"코트")+" 겹침 · "+target)+'</li>';
+   });
+   return '<li class="week-preview-entry"><strong>'+esc(weekDay(e.date)+" "+e.time+"–"+weekEnd(e.time,e.duration)+" · "+e.title)+'</strong><span>'+esc(e.court+" · "+(COACH[e.coach]||"가상 코치")+' · '+e.duration+'분')+'</span>'+
+    (notes.length?'<ul class="week-conflicts">'+notes.join("")+'</ul>':'')+'</li>';
+ }).join("")+'</ol>':'<p class="empty">이 주에 표시할 기본 일정이 없습니다.</p>';
+}
+$("weekPreviewToggle")?.addEventListener("click",async()=>{
+ if(!canManageStaff()||view!=="schedule"||busy)return;
+ if(weekOpen){closeWeekPreview();renderWeekPreview();return;}
+ weekOpen=true;const epoch=++weekEpoch;renderWeekPreview();
+ try {
+  const data=await request("week-preview");
+  if(epoch!==weekEpoch||!canManageStaff()||view!=="schedule")return;
+  if(!Array.isArray(data?.entries))throw new Error("미리보기 데이터가 올바르지 않습니다.");
+  weekData=data;
+ } catch {
+  if(epoch!==weekEpoch)return;
+  weekError=true;
+ }
+ renderWeekPreview();
+});
 function switchView(v){
   if(v==="staff-access"&&!canManageStaff())return;
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
+  if(v!=="schedule")closeWeekPreview();
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
@@ -372,6 +422,7 @@ function render(){
  }).join("")+'</article>').join("");
  renderMembers();
  renderStaffAccess();
+ renderWeekPreview();
  const history=$("attendanceHistory"), list=$("historyList");
  if(history&&list){
   history.hidden=view!=="schedule"||!Array.isArray(state?.history);

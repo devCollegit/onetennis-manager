@@ -17,6 +17,13 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 .staff-code{font-size:1.1rem;overflow-wrap:anywhere;user-select:all}
 
 #staffAccess .staff-panel{margin-bottom:16px} @media(max-width:390px){.tabs{gap:0;flex-wrap:wrap}.tabs button{padding-inline:.55rem}.staff-access-row .member-actions .save{width:auto}}
+
+.week-preview{max-width:none;margin-bottom:16px}.week-preview h3{margin:0 0 6px}.week-preview p{margin-bottom:10px}
+.week-preview-list{display:grid;list-style:none;margin:0;padding:0;gap:8px}
+.week-preview-list>li{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.week-preview-list>li span{font-size:.86rem;color:var(--muted)}
+.week-conflicts{margin:.2rem 0 0;padding:.3rem .4rem .3rem 1.5rem;background:#fff4e4;color:#643b07;font-size:.86rem;border-radius:5px}
+#schedule>.rowhead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 10px}#weekPreviewToggle{margin-bottom:12px}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
@@ -193,6 +200,7 @@ let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
+let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
@@ -240,7 +248,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -349,9 +357,58 @@ $("staffAccess")?.addEventListener("click",e=>{
  const b=e.target.closest("[data-access-action]");
  if(b)void changeStaffAccess(b.dataset.accessAction,b.dataset.coach);
 });
+function closeWeekPreview(){
+ weekEpoch++;weekOpen=false;weekData=null;weekError=false;
+}
+function weekDay(iso){
+ const d=new Date(iso+"T00:00:00Z");
+ return Number.isNaN(d.valueOf())?iso:new Intl.DateTimeFormat("ko-KR",{timeZone:"UTC",month:"numeric",day:"numeric",weekday:"short"}).format(d);
+}
+function weekEnd(time,duration){
+ const [h,m]=time.split(":").map(Number), end=60*h+m+duration;
+ return String(Math.floor(end/60)).padStart(2,"0")+":"+String(end%60).padStart(2,"0");
+}
+function renderWeekPreview(){
+ const toggle=$("weekPreviewToggle"), status=$("weekPreviewStatus"), rows=$("weekPreviewRows");
+ if(!toggle||!status||!rows)return;
+ const allowed=canManageStaff()&&view==="schedule";
+ toggle.hidden=!allowed;toggle.setAttribute("aria-expanded",String(allowed&&weekOpen));
+ toggle.textContent=weekOpen?"미리보기 닫기":"다음 주 미리보기";
+ show("weekPreview",allowed&&weekOpen);
+ if(!allowed||!weekOpen){status.textContent="";rows.replaceChildren();return;}
+ if(weekError){status.textContent="미리보기를 불러오지 못했습니다. 닫은 뒤 다시 열어 주세요.";rows.replaceChildren();return;}
+ if(!weekData){status.textContent="다음 주 가상 일정을 불러오는 중입니다.";rows.replaceChildren();return;}
+ const entries=weekData.entries, count=entries.filter(e=>e.conflicts.length).length;
+ status.textContent=weekDay(weekData.weekStart)+" ~ "+weekDay(weekData.weekEnd)+" · 가상 일정 "+entries.length+"건 · 겹치는 일정 "+count+"건";
+ const index=new Map(entries.map(e=>[e.id,e]));
+ rows.innerHTML=entries.length?'<ol class="week-preview-list">'+entries.map(e=>{
+   const notes=e.conflicts.map(c=>{
+    const other=index.get(c.otherId), target=other?"미리보기 "+other.time+" "+other.title:"이미 등록된 수업";
+    return '<li>'+esc((c.resource==="coach"?"코치":"코트")+" 겹침 · "+target)+'</li>';
+   });
+   return '<li class="week-preview-entry"><strong>'+esc(weekDay(e.date)+" "+e.time+"–"+weekEnd(e.time,e.duration)+" · "+e.title)+'</strong><span>'+esc(e.court+" · "+(COACH[e.coach]||"가상 코치")+' · '+e.duration+'분')+'</span>'+
+    (notes.length?'<ul class="week-conflicts">'+notes.join("")+'</ul>':'')+'</li>';
+ }).join("")+'</ol>':'<p class="empty">이 주에 표시할 기본 일정이 없습니다.</p>';
+}
+$("weekPreviewToggle")?.addEventListener("click",async()=>{
+ if(!canManageStaff()||view!=="schedule"||busy)return;
+ if(weekOpen){closeWeekPreview();renderWeekPreview();return;}
+ weekOpen=true;const epoch=++weekEpoch;renderWeekPreview();
+ try {
+  const data=await request("week-preview");
+  if(epoch!==weekEpoch||!canManageStaff()||view!=="schedule")return;
+  if(!Array.isArray(data?.entries))throw new Error("미리보기 데이터가 올바르지 않습니다.");
+  weekData=data;
+ } catch {
+  if(epoch!==weekEpoch)return;
+  weekError=true;
+ }
+ renderWeekPreview();
+});
 function switchView(v){
   if(v==="staff-access"&&!canManageStaff())return;
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
+  if(v!=="schedule")closeWeekPreview();
   view=v;
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
   $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
@@ -392,6 +449,7 @@ function render(){
  }).join("")+'</article>').join("");
  renderMembers();
  renderStaffAccess();
+ renderWeekPreview();
  const history=$("attendanceHistory"), list=$("historyList");
  if(history&&list){
   history.hidden=view!=="schedule"||!Array.isArray(state?.history);
@@ -525,7 +583,12 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 </section><div id="workArea" hidden>
 <nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button></nav>
 
-<section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 시범 주간</p></div></div><div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
+<section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 등록된 시범 수업</p></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div>
+<div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
+<h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
+<p>주간 기본 시간표를 다음 주에 대입한 가상 일정입니다. 수업을 등록하거나 출결을 변경하지 않습니다.</p>
+<p id="weekPreviewStatus" role="status"></p><div id="weekPreviewRows"></div></div>
+<div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
 <section id="members" hidden aria-labelledby="membersHeading"><div class="rowhead"><div><h2 id="membersHeading">회원·수강권</h2><p id="memberScope" aria-live="polite">표시 범위를 불러오는 중입니다.</p></div></div><div class="member-search"><label for="memberSearch">회원 이름 검색</label><input id="memberSearch" type="search" placeholder="가상 회원 이름을 입력하세요"></div><div id="memberList" class="members"></div></section>
 <section id="staffAccess" hidden aria-labelledby="staffAccessHeading">
 <div class="rowhead"><div><h2 id="staffAccessHeading">직원 접속 관리</h2><p>가상 코치에게만 쓸 수 있는 코드를 발급하거나 현재 접속을 종료합니다.</p></div></div>

@@ -8,7 +8,7 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a"}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
  const calls=[];let noteExpires=false;
@@ -20,6 +20,10 @@ function boot(mode,cap,{initialRole="coach-a"}={}){
   if(url==="api/logout")return answer(204,null);
   const audit={coaches:[{role:"coach-a",status:"active",expiresAt:null}],audit:[{action:"reassignment",at:"2026-12-12T00:30:00Z",memberId:"m1",fromCoach:"coach-a",toCoach:"coach-b"}]};
   if(url==="api/staff-access")return answer(200,audit);
+  if(url==="api/week-preview")return answer(200,{weekStart:"2026-12-21",weekEnd:"2026-12-25",entries:[
+   {id:"preview-1",date:"2026-12-21",time:"18:00",duration:40,court:"1코트",coach:"coach-a",title:"입문 그룹 레슨",conflicts:[{resource:"court",otherId:"preview-2"}]},
+   {id:"preview-2",date:"2026-12-21",time:"18:20",duration:20,court:"1코트",coach:"coach-a",title:"겹침 예시",conflicts:[{resource:"court",otherId:"preview-1"}]},
+  ]});
   if(url==="api/staff-invite")return answer(200,{...audit,invitation:{role:"coach-a",code:"TEST-INVITE",expiresAt:"2026-12-12T00:40:00Z"}});
   if(url==="api/staff-revoke")return answer(200,{coaches:[{role:"coach-a",status:"inactive",expiresAt:null}],audit:[{action:"revoke",role:"coach-a",at:"2026-12-12T00:31:00Z"}]});
   if(url==="api/member-note"&&noteExpires)return answer(401,{});
@@ -76,6 +80,20 @@ const submit={preventDefault(){}};
  assert.deepEqual(session.calls.map(x=>x[0]),["api/session"]);
  const owner=boot("server",200,{initialRole:"admin"});await tick();
  assert.equal(owner.ui.staffAccessTab.hidden,false);
+ assert.equal(standalone.ui.weekPreviewToggle.hidden,true);
+ assert.equal(legacy.ui.weekPreviewToggle.hidden,true);
+ assert.equal(session.ui.weekPreviewToggle.hidden,true);
+ assert.equal(owner.ui.weekPreviewToggle.hidden,false);
+ await owner.ui.weekPreviewToggle.events.click();
+ assert.equal(owner.calls.at(-1)[0],"api/week-preview");
+ assert.equal(owner.calls.at(-1)[1].method,undefined);
+ assert.equal(owner.ui.weekPreview.hidden,false);
+ assert.match(owner.ui.weekPreviewStatus.textContent,/가상 일정 2건 · 겹치는 일정 2건/);
+ assert.match(owner.ui.weekPreviewRows.innerHTML,/코트 겹침 · 미리보기 18:20 겹침 예시/);
+ assert.match(owner.ui.weekPreviewRows.innerHTML,/18:00–18:40/);
+ await owner.ui.weekPreviewToggle.events.click();
+ assert.equal(owner.ui.weekPreview.hidden,true);
+ assert.equal(owner.ui.weekPreviewRows.innerHTML,"");
  staffView(owner.ui,"staff-access");await tick();
  assert.equal(owner.ui.staffAccess.hidden,false);assert.equal(owner.ui.attendanceHistory.hidden,true);
  assert.match(owner.ui.staffAccessControls.innerHTML,/코치 A/);assert.match(owner.ui.staffAccessAudit.innerHTML,/가람 담당 변경: 코치 A → 코치 B/);

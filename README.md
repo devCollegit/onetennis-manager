@@ -22,7 +22,7 @@
 ## 파일 구성과 검수 결과
 - `개발문서.md`: 구현 범위, 원장님 확인 사항, 실제 운영 전 요건.
 - `server.py`, `web/`: SQLite 서버와 화면 코드.
-- `test_server.py`: `python3 -m unittest -v`, 25개 통과.
+- `test_server.py`: `python3 -m unittest -v`, 28개 통과.
 - `test_browser.cjs`: Node.js가 있을 때 `node test_browser.cjs`, 브라우저용 로직 14개 확인 통과.
 - `python3 build_standalone.py`: 웹 소스로 단독 HTML 재생성.
 - `node test_member_browser.cjs`: 역할별 회원 목록·검색, 메모 저장·삭제와 저장 실패 시 임시 입력 유지.
@@ -59,3 +59,7 @@ node qa/mobile_e2e.cjs
 ```
 
 별도 Chromium을 사용하려면 `CHROMIUM_EXECUTABLE`에 실행 파일을 지정합니다. 이 테스트는 320·390px마다 새 로컬 서버와 임시 SQLite를 실행한 뒤 정리합니다. 코치 로그인과 담당 회원 표시, 조작 버튼 잘림·가로 스크롤, 그룹 수업에서 한 회원만 차감한 결과와 새로고침 후 유지를 검사합니다. 실제 iPhone 또는 Safari 검수와는 별개입니다.
+
+### 다음 주 시간표 미리보기
+
+로컬 직원 접속 모드에서 운영자로 로그인한 뒤 **레슨 시간표 → 다음 주 미리보기**를 엽니다. 12월 21~25일의 가상 기본 일정을 표시합니다. 월요일에는 확인용으로 겹치는 일정이 들어 있어 코치·코트가 겹치는 경우를 볼 수 있습니다. 종료 시간과 다음 시작 시간이 같으면 겹침으로 보지 않습니다. 미리보기를 열어도 수업 등록, 출결, 차감은 바뀌지 않습니다.

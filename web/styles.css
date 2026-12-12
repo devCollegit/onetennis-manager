@@ -16,3 +16,10 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 .staff-code{font-size:1.1rem;overflow-wrap:anywhere;user-select:all}
 
 #staffAccess .staff-panel{margin-bottom:16px} @media(max-width:390px){.tabs{gap:0;flex-wrap:wrap}.tabs button{padding-inline:.55rem}.staff-access-row .member-actions .save{width:auto}}
+
+.week-preview{max-width:none;margin-bottom:16px}.week-preview h3{margin:0 0 6px}.week-preview p{margin-bottom:10px}
+.week-preview-list{display:grid;list-style:none;margin:0;padding:0;gap:8px}
+.week-preview-list>li{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.week-preview-list>li span{font-size:.86rem;color:var(--muted)}
+.week-conflicts{margin:.2rem 0 0;padding:.3rem .4rem .3rem 1.5rem;background:#fff4e4;color:#643b07;font-size:.86rem;border-radius:5px}
+#schedule>.rowhead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 10px}#weekPreviewToggle{margin-bottom:12px}

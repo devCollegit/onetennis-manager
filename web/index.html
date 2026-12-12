@@ -12,7 +12,12 @@
 </section><div id="workArea" hidden>
 <nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button></nav>
 
-<section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 시범 주간</p></div></div><div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
+<section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 등록된 시범 수업</p></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div>
+<div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
+<h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
+<p>주간 기본 시간표를 다음 주에 대입한 가상 일정입니다. 수업을 등록하거나 출결을 변경하지 않습니다.</p>
+<p id="weekPreviewStatus" role="status"></p><div id="weekPreviewRows"></div></div>
+<div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
 <section id="members" hidden aria-labelledby="membersHeading"><div class="rowhead"><div><h2 id="membersHeading">회원·수강권</h2><p id="memberScope" aria-live="polite">표시 범위를 불러오는 중입니다.</p></div></div><div class="member-search"><label for="memberSearch">회원 이름 검색</label><input id="memberSearch" type="search" placeholder="가상 회원 이름을 입력하세요"></div><div id="memberList" class="members"></div></section>
 <section id="staffAccess" hidden aria-labelledby="staffAccessHeading">
 <div class="rowhead"><div><h2 id="staffAccessHeading">직원 접속 관리</h2><p>가상 코치에게만 쓸 수 있는 코드를 발급하거나 현재 접속을 종료합니다.</p></div></div>

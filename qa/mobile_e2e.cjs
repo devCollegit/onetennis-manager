@@ -43,7 +43,8 @@ async function startServer() {
         startup += chunk;
         const address = startup.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
         const coachCode = startup.match(/^\s*coach-a:\s*(\S+)\s*$/m)?.[1];
-        if (address && coachCode) resolve({ address, coachCode });
+        const adminCode = startup.match(/^\s*admin:\s*(\S+)\s*$/m)?.[1];
+        if (address && coachCode && adminCode) resolve({ address, coachCode, adminCode });
       });
     });
     return { ...endpoints, cleanup };
@@ -149,13 +150,67 @@ async function runCase(browser, width) {
   }
 }
 
+async function runWeekCase(browser, width) {
+  const server = await startServer();
+  const contexts = [];
+  try {
+    async function login(role, code) {
+      const context = await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
+      contexts.push(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(7000);
+      await page.goto(server.address);
+      const gate = page.locator('#staffSignIn');
+      await gate.waitFor({state:'visible'});
+      await gate.getByLabel('체험 계정').selectOption(role);
+      await gate.getByLabel('체험 코드').fill(code);
+      await gate.getByRole('button',{name:'로그인',exact:true}).tap();
+      await page.locator('#workArea').waitFor({state:'visible'});
+      return page;
+    }
+    const admin = await login('admin', server.adminCode);
+    const requests = [];
+    admin.on('request',r=>{
+      const pathname = new URL(r.url()).pathname;
+      if(pathname.startsWith('/api/')) requests.push([r.method(),pathname]);
+    });
+    const toggle = admin.getByRole('button',{name:'다음 주 미리보기',exact:true});
+    const panel = admin.locator('#weekPreview');
+    await inViewport(toggle,admin,width,'preview opener');
+    await toggle.tap();
+    await panel.getByText(/겹치는 일정 2건/).waitFor({state:'visible'});
+    assert.equal(await panel.locator('.week-preview-entry').count(),6);
+    assert.equal(await panel.locator('button,input,select,form').count(),0);
+    const overlap = panel.locator('.week-preview-entry').filter({hasText:'18:20–18:40'});
+    assert.match(await overlap.textContent(),/코치 겹침/);
+    assert.match(await overlap.textContent(),/코트 겹침/);
+    await noHorizontalOverflow(admin,width,'week preview');
+    await admin.getByRole('button',{name:'미리보기 닫기',exact:true}).tap();
+    await panel.waitFor({state:'hidden'});
+    const persisted = admin.locator('form[data-slot="s1"][data-member="m1"]');
+    assert.ok(await persisted.isVisible());
+    assert.equal(await persisted.locator('b').textContent(),'4');
+    assert.equal(await persisted.locator('select').inputValue(),'pending');
+    assert.deepEqual(requests,[['GET','/api/week-preview']]);
+    const coach = await login('coach-a',server.coachCode);
+    assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
+    assert.ok(await coach.locator('#weekPreview').isHidden());
+    console.log(`${width}px PASS: operator-only read-only next-week preview, conflict badges and no overflow.`);
+  } finally {
+    try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
+  }
+}
+
 (async () => {
   const { chromium } = getPlaywright();
   let browser;
   try {
     const executablePath = process.env.CHROMIUM_EXECUTABLE;
     browser = await chromium.launch(executablePath ? { executablePath } : {});
-    for (const width of [320, 390]) await runCase(browser, width);
+    for (const width of [320, 390]) {
+      await runCase(browser, width);
+      await runWeekCase(browser, width);
+    }
   } finally {
     await browser?.close();
   }

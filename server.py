@@ -67,6 +67,53 @@ ENROLLMENTS = [
     ("s3", "m1"), ("s4", "m3"), ("s4", "m4"),
 ]
 
+PREVIEW_WEEK_START = "2026-12-21"
+PREVIEW_WEEK_END = "2026-12-25"
+# Patterns are synthetic and separate from saved lessons. One extra Monday
+# row intentionally overlaps two resources for the operator to inspect.
+WEEKLY_PATTERNS = (
+    ("intro", (0, 2), "18:00", 40, "1코트", "coach-a", "입문 그룹 레슨"),
+    ("evening", (1, 3, 4), "19:00", 40, "2코트", "coach-b", "저녁 그룹 레슨"),
+    ("example", (0,), "18:20", 20, "1코트", "coach-a", "겹침 확인용 가상 레슨"),
+)
+
+
+def get_week_preview(db):
+    first = datetime.fromisoformat(PREVIEW_WEEK_START)
+    entries = [
+        {"id": f"preview-{pattern}-{day}", "date": (first + timedelta(days=day)).date().isoformat(),
+         "time": start, "duration": duration, "court": court, "coach": coach, "title": title}
+        for pattern, days, start, duration, court, coach, title in WEEKLY_PATTERNS
+        for day in days
+    ]
+    entries.sort(key=lambda row: (row["date"], row["time"], row["id"]))
+    with closing(connect(db)) as conn:
+        existing = [
+            dict(row) for row in conn.execute(
+                "SELECT id,date,time,duration,court,coach FROM slots "
+                "WHERE date BETWEEN ? AND ? ORDER BY date,time,id",
+                (PREVIEW_WEEK_START, PREVIEW_WEEK_END),
+            )
+        ]
+
+    def interval(row):
+        hour, minute = map(int, row["time"].split(":"))
+        start = hour * 60 + minute
+        return start, start + row["duration"]
+
+    for entry in entries:
+        start, end = interval(entry)
+        conflicts = []
+        for other in (*entries, *existing):
+            if other is entry or entry["date"] != other["date"]:
+                continue
+            other_start, other_end = interval(other)
+            if start < other_end and other_start < end:
+                conflicts.extend({"resource": resource, "otherId": other["id"]}
+                                 for resource in ("court", "coach") if entry[resource] == other[resource])
+        entry["conflicts"] = conflicts
+    return {"weekStart": PREVIEW_WEEK_START, "weekEnd": PREVIEW_WEEK_END, "entries": entries}
+
 
 class ApiError(Exception):
     def __init__(self, status, message):
@@ -505,6 +552,11 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                         raise ApiError(400, "로그아웃 요청 형식을 확인해 주세요.")
                     staff_demo.logout(self.session_token())
                     self.json_reply(200, {"ok": True}, self.session_cookie(""))
+                    return
+                if staff_demo is not None and method == "GET" and parsed.path == "/api/week-preview":
+                    if self.get_role(parsed.query) != "admin":
+                        raise ApiError(403, "운영자만 다음 주 시간표를 미리 볼 수 있습니다.")
+                    self.json_reply(200, get_week_preview(db))
                     return
                 if staff_demo is not None and (
                     method == "GET" and parsed.path == "/api/staff-access" or
