@@ -1,0 +1,165 @@
+// Run: node qa/mobile_e2e.cjs (Playwright with Chromium installed).
+// Optional: CHROMIUM_EXECUTABLE=/path/to/chromium PYTHON=/path/to/python3 node …
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+
+function getPlaywright() {
+  try {
+    return require('playwright');
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    throw new Error('Playwright is required. Install it in your test environment before running this suite.');
+  }
+}
+
+async function startServer() {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'onetennis-mobile-'));
+  let child;
+  let handle;
+  async function cleanup() {
+    if (child && child.exitCode === null && child.signalCode === null && child.pid) {
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    }
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+  try {
+    child = spawn(process.env.PYTHON || 'python3', [
+      path.join(__dirname, '..', 'server.py'), '--port', '0', '--db', path.join(directory, 'demo.sqlite3'), '--staff-demo',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const endpoints = await new Promise((resolve, reject) => {
+      let startup = '';
+      handle = setTimeout(() => reject(new Error('Local staff demo did not become ready in 10 seconds.')), 10000);
+      child.once('error', reject);
+      child.once('exit', () => reject(new Error('Local staff demo exited before becoming ready.')));
+      child.stdout.setEncoding('utf8').on('data', chunk => {
+        startup += chunk;
+        const address = startup.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+        const coachCode = startup.match(/^\s*coach-a:\s*(\S+)\s*$/m)?.[1];
+        if (address && coachCode) resolve({ address, coachCode });
+      });
+    });
+    return { ...endpoints, cleanup };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  } finally {
+    clearTimeout(handle);
+  }
+}
+
+async function noHorizontalOverflow(page, width, stage) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    html: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+  }));
+  assert.equal(dimensions.viewport, width, stage + ': mobile viewport width');
+  assert.ok(dimensions.html <= width && dimensions.body <= width,
+    stage + ': horizontal overflow: ' + JSON.stringify(dimensions));
+}
+
+async function inViewport(locator, page, width, label) {
+  await locator.waitFor({ state: 'visible' });
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  assert.ok(box && box.width > 0 && box.height > 0 &&
+    box.x >= -1 && box.x + box.width <= width + 1 && box.y < page.viewportSize().height &&
+    box.y + box.height > 0, label + ': control clipped or outside the viewport: ' + JSON.stringify(box));
+}
+
+async function runCase(browser, width) {
+  const server = await startServer();
+  let context;
+  try {
+    context = await browser.newContext({
+      viewport: { width, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(7000);
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await page.goto(server.address);
+    const login = page.locator('#staffSignIn');
+    const loginButton = login.getByRole('button', { name: '로그인', exact: true });
+    const codeInput = login.getByLabel('체험 코드');
+    await login.waitFor({ state: 'visible' });
+    assert.ok(await page.locator('#workArea').isHidden());
+    await noHorizontalOverflow(page, width, 'sign-in');
+    await inViewport(codeInput, page, width, 'code input');
+    await inViewport(loginButton, page, width, 'login button');
+    await login.getByLabel('체험 계정').selectOption('coach-a');
+    await codeInput.fill(server.coachCode);
+    await loginButton.tap();
+    await page.locator('#workArea').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#staffIdentity').textContent(), /코치 A/);
+
+    await page.getByRole('button', { name: '회원·수강권', exact: true }).tap();
+    const members = page.locator('#memberList');
+    await members.getByText('가상회원 가람', { exact: true }).waitFor({ state: 'visible' });
+    assert.match(await members.textContent(), /가상회원 나래/);
+    assert.match(await members.textContent(), /가상회원 마루/);
+    assert.equal(await members.locator('article.member').count(), 3);
+    assert.doesNotMatch(await members.textContent(), /다온|라온|결제/);
+    await noHorizontalOverflow(page, width, 'coach roster');
+    await inViewport(page.getByLabel('회원 이름 검색'), page, width, 'member search');
+
+    await page.getByRole('button', { name: '레슨 시간표', exact: true }).tap();
+    const target = page.locator('form[data-slot="s1"][data-member="m1"]');
+    const other = page.locator('form[data-slot="s1"][data-member="m2"]');
+    const status = row => row.locator('select[name="status"]');
+    const deducted = row => row.locator('input[name="deducted"]');
+    await target.waitFor({ state: 'visible' });
+    assert.equal(await target.locator('b').textContent(), '4');
+    assert.equal(await other.locator('b').textContent(), '2');
+    assert.equal(await status(other).inputValue(), 'pending');
+    await noHorizontalOverflow(page, width, 'group schedule');
+    await inViewport(status(target), page, width, 'attendance dropdown');
+    await inViewport(deducted(target), page, width, 'debit checkbox');
+    await status(target).selectOption('present');
+    await deducted(target).tap();
+    assert.ok(await deducted(target).isChecked());
+    await target.getByText(/예상 잔여 3회/).waitFor({ state: 'visible' });
+    await noHorizontalOverflow(page, width, 'mobile debit preview');
+    const save = target.getByRole('button', { name: '저장', exact: true });
+    await inViewport(save, page, width, 'row save');
+    await save.tap();
+    await page.waitForFunction(() => document.querySelector("#notice")?.textContent.includes("차감했습니다"));
+
+    await page.reload();
+    await target.waitFor({ state: 'visible' });
+    assert.equal(await target.locator('b').textContent(), '3');
+    assert.equal(await status(target).inputValue(), 'present');
+    assert.ok(await deducted(target).isChecked());
+    assert.equal(await other.locator('b').textContent(), '2');
+    assert.equal(await status(other).inputValue(), 'pending');
+    assert.equal(await deducted(other).isChecked(), false);
+    await noHorizontalOverflow(page, width, 'reloaded group schedule');
+    assert.deepEqual(pageErrors, [], 'no browser runtime errors');
+    console.log(`${width}px PASS: coach sign-in, member scope, fit/taps, single debit and isolated reload.`);
+  } finally {
+    try { await context?.close(); } finally { await server.cleanup(); }
+  }
+}
+
+(async () => {
+  const { chromium } = getPlaywright();
+  let browser;
+  try {
+    const executablePath = process.env.CHROMIUM_EXECUTABLE;
+    browser = await chromium.launch(executablePath ? { executablePath } : {});
+    for (const width of [320, 390]) await runCase(browser, width);
+  } finally {
+    await browser?.close();
+  }
+})().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
