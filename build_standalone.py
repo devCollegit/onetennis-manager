@@ -17,3 +17,7 @@ if __name__ == "__main__":
     html = html.replace(css_link, f"<style>\n{css.rstrip()}\n</style>", 1)
     html = html.replace(js_link, f"<script>\n{js.rstrip()}\n</script>", 1)
     (root / "원테니스_체험판.html").write_text(html, encoding="utf-8")
+    # GitHub Pages copy (static trial only; staff sign-in/XLSX need the local server).
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "index.html").write_text(html, encoding="utf-8")
+    (root / "docs" / ".nojekyll").write_text("", encoding="utf-8")
