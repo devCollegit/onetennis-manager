@@ -311,6 +311,44 @@ def get_state(db, role, *, include_assignment=False):
         return make_state(conn, role, include_assignment=include_assignment)
 
 
+def parse_export_range(query):
+    """Return a bounded, inclusive lesson-date range."""
+    message = "시작일과 종료일을 YYYY-MM-DD 형식으로 지정해 주세요."
+    try:
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=2, strict_parsing=True)
+        if set(params) != {"start", "end"} or any(
+            len(values) != 1 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", values[0])
+            for values in params.values()
+        ):
+            raise ValueError
+        start, end = (date.fromisoformat(params[key][0]) for key in ("start", "end"))
+    except ValueError:
+        raise ApiError(400, message) from None
+    if not 0 <= (end - start).days < 31:
+        raise ApiError(400, "시작일부터 종료일까지 최대 31일을 선택해 주세요.")
+    return start.isoformat(), end.isoformat()
+
+
+def attendance_export_preview(db, query):
+    """Preview current attendance; no payments, notes, balances, or change history."""
+    start, end = parse_export_range(query)
+    with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = [
+            {**dict(row), "deducted": bool(row["deducted"])}
+            for row in conn.execute("""
+                SELECT s.date, s.time, s.court, s.coach, m.name AS memberName,
+                       a.status, a.deducted
+                FROM slots s
+                JOIN attendance a ON a.slot_id = s.id
+                JOIN members m ON m.id = a.member_id
+                WHERE s.date BETWEEN ? AND ?
+                ORDER BY s.date, s.time, s.court, s.id, m.id
+            """, (start, end))
+        ]
+    return {"start": start, "end": end, "rowCount": len(rows), "rows": rows}
+
+
 def parse_attendance(data):
     if not isinstance(data, dict) or set(data) != {"slotId", "memberId", "status", "deducted"}:
         raise ApiError(400, "수업, 회원, 출결 상태, 차감 여부가 필요합니다.")
@@ -723,6 +761,11 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                         raise ApiError(400, "로그아웃 요청 형식을 확인해 주세요.")
                     staff_demo.logout(self.session_token())
                     self.json_reply(200, {"ok": True}, self.session_cookie(""))
+                    return
+                if staff_demo is not None and method == "GET" and parsed.path == "/api/attendance-export-preview":
+                    if self.get_role(parsed.query) != "admin":
+                        raise ApiError(403, "운영자만 출결 내보내기를 미리 볼 수 있습니다.")
+                    self.json_reply(200, attendance_export_preview(db, parsed.query))
                     return
                 if staff_demo is not None and method == "GET" and parsed.path == "/api/week-preview":
                     if self.get_role(parsed.query) != "admin":
