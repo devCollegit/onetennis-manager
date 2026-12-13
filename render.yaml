@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: onetennis-demo
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /
+    envVars:
+      - key: ONETENNIS_PUBLIC_HOST
+        value: onetennis-demo.onrender.com

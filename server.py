@@ -1,6 +1,7 @@
 """One Tennis synthetic-data demo. Local use only; the role picker is not authentication."""
 
 import argparse
+import os
 import csv
 import io
 import json
@@ -698,7 +699,7 @@ class StaffDemo:
             self.renewal_previews = {k: v for k, v in self.renewal_previews.items() if v[0] != token}
 
 
-def make_handler(db, web_dir=None, *, staff_demo=None):
+def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None):
     web_dir = Path(web_dir) if web_dir is not None else BASE / "web"
     static_paths = {
         "/": ("index.html", "text/html; charset=utf-8"),
@@ -739,7 +740,8 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
 
         def session_cookie(self, token):
             return (f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; "
-                    f"Max-Age={staff_demo.lifetime if token else 0}")
+                    + ("Secure; " if public_host else "")
+                    + f"Max-Age={staff_demo.lifetime if token else 0}")
 
         def get_role(self, query):
             if staff_demo is not None:
@@ -780,10 +782,13 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
         def process_request_method(self, method):
             parsed = urlsplit(self.path)
             try:
-                if self.headers.get("Host") not in {
+                allowed_hosts = {
                     f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}",
                     "127.0.0.1", "localhost",
-                }:
+                }
+                if public_host:
+                    allowed_hosts.add(public_host)
+                if self.headers.get("Host") not in allowed_hosts:
                     raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
                 staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite",
@@ -793,14 +798,17 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     writers["/api/member-assignment"] = save_member_assignment
                 write_route = parsed.path in writers
                 include_assignment = staff_demo is not None
-                if staff_demo is not None and self.server.server_address[0] != "127.0.0.1":
+                if staff_demo is not None and not public_host and self.server.server_address[0] != "127.0.0.1":
                     raise ApiError(400, "직원 로그인 체험은 이 컴퓨터에서만 사용할 수 있습니다.")
                 if method == "POST" and (write_route or (auth_route or staff_route) and staff_demo is not None):
                     origin = self.headers.get("Origin")
-                    if origin and origin not in {
+                    allowed_origins = {
                         f"http://127.0.0.1:{self.server.server_port}",
                         f"http://localhost:{self.server.server_port}",
-                    }:
+                    }
+                    if public_host:
+                        allowed_origins.add(f"https://{public_host}")
+                    if origin and origin not in allowed_origins:
                         raise ApiError(403, "다른 사이트에서 데모를 변경할 수 없습니다.")
                 if method == "GET" and parsed.path in static_paths:
                     filename, mime = static_paths[parsed.path]
@@ -932,12 +940,19 @@ def main():
                         help="Enable a loopback-only staff sign-in rehearsal with synthetic data.")
     parser.add_argument("--quick-codes", action="store_true",
                         help="With --staff-demo: fixed, reusable codes that the sign-in screen fills in automatically (local rehearsal only).")
+    parser.add_argument("--public-host", default=os.environ.get("ONETENNIS_PUBLIC_HOST") or None,
+                        help="Hosted trial: public hostname (e.g. onetennis-demo.onrender.com). Binds 0.0.0.0, "
+                             "accepts that Host/Origin over https, marks the cookie Secure. Synthetic data only.")
     args = parser.parse_args()
     if args.quick_codes and not args.staff_demo:
         parser.error("--quick-codes requires --staff-demo")
     initialize(args.db)
     staff_demo = StaffDemo(quick_codes=args.quick_codes) if args.staff_demo else None
-    with ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.db, staff_demo=staff_demo)) as server:
+    bind = "0.0.0.0" if args.public_host else "127.0.0.1"
+    with ThreadingHTTPServer((bind, args.port), make_handler(args.db, staff_demo=staff_demo,
+                                                             public_host=args.public_host)) as server:
+        if args.public_host:
+            print(f"원테니스 공개 체험 서버: https://{args.public_host} (가상 데이터 전용)", flush=True)
         print(f"원테니스 로컬 데모: http://127.0.0.1:{server.server_port}", flush=True)
         if staff_demo is not None:
             print("가상 로그인용 " + ("고정 접속 코드 (자동 입력, 재사용 가능)" if args.quick_codes else "1회 접속 코드")

@@ -355,3 +355,53 @@ class QuickCodesTests(unittest.TestCase):
         self.assertEqual(demo.published_codes()["codes"]["coach-a"], "coach-a-demo")
         role, _ = demo.login({"role": "coach-a", "code": "coach-a-demo"})
         self.assertEqual(role, "coach-a")
+
+
+class PublicHostTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "pub.sqlite3"
+        initialize(self.path)
+        web = Path(self.temp.name) / "web"
+        web.mkdir()
+        (web / "index.html").write_text("pub", encoding="utf-8")
+        (web / "app.js").write_text("", encoding="utf-8")
+        handler = make_handler(self.path, web, staff_demo=StaffDemo(quick_codes=True),
+                               public_host="demo.example.test")
+        try:
+            self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        except PermissionError as error:
+            self.skipTest(f"localhost socket unavailable: {error}")
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(self.server.shutdown)
+
+    def call(self, method, path, payload=None, headers=None):
+        client = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            client.request(method, path, payload, headers or {})
+            response = client.getresponse()
+            return response.status, response.read(), response.getheader("Set-Cookie")
+        finally:
+            client.close()
+
+    def test_public_host_accepted_and_cookie_secure(self):
+        status, body, _ = self.call("GET", "/api/session", headers={"Host": "demo.example.test"})
+        self.assertEqual(status, 401)
+        self.assertIn(b"quickCodes", body)
+        status, _, cookie = self.call("POST", "/api/login", json.dumps({"role": "admin", "code": "admin-demo"}),
+                                      {"Host": "demo.example.test", "Origin": "https://demo.example.test",
+                                       "Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertIn("Secure", cookie)
+        self.assertEqual(200, self.call("GET", "/", headers={"Host": "127.0.0.1"})[0])
+
+    def test_other_hosts_and_origins_refused(self):
+        self.assertEqual(400, self.call("GET", "/api/session", headers={"Host": "evil.example"})[0])
+        status, _, _ = self.call("POST", "/api/login", json.dumps({"role": "admin", "code": "admin-demo"}),
+                                 {"Host": "demo.example.test", "Origin": "https://evil.example",
+                                  "Content-Type": "application/json"})
+        self.assertEqual(status, 403)
