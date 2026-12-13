@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko" data-mode="browser"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>원테니스 매니저 · 체험판</title><meta name="description" content="가상 회원으로 시간표와 출결, 수강권 흐름을 확인하는 원테니스 체험판"><style>
+<!doctype html><html lang="ko" data-mode="browser"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>원테니스 매니저 · 체험판</title><meta name="description" content="가상 회원으로 시간표와 출결, 수강권 흐름을 확인하는 원테니스 체험판"><style>
 :root{--ink:#142b24;--muted:#4c655c;--line:#d8e4dc;--green:#174c3d;--soft:#edf4ef;--paper:#fafcfa;--acid:#cdeb92;--white:#fff;color-scheme:light;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;color:var(--ink);background:var(--paper);font-size:16px;line-height:1.55}button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button:disabled{cursor:wait;opacity:.6}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #629838;outline-offset:3px}.shell{width:min(100% - 40px,1040px);margin-inline:auto}.top{border-bottom:1px solid var(--line);background:var(--white)}.head{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:76px}.brand{display:flex;align-items:center;gap:.8rem}.brand strong,.brand small{display:block}.brand small{font-size:.68rem;font-weight:750;letter-spacing:.13em;color:var(--muted)}.mark{width:37px;height:37px;display:grid;place-items:center;background:var(--green);color:var(--acid);font-size:1.6rem;border-radius:50%}.role{display:flex;align-items:center;gap:.65rem;font-size:.88rem;font-weight:680}
 select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23174c3d' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .55rem center/16px;border:1px solid #acc6b7;border-radius:.48rem;appearance:none;padding:.42rem 1.95rem .42rem .65rem;max-width:100%}
@@ -157,6 +157,15 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline-color:#455
 .draft-note{color:#3344b7}
 @media(max-width:620px){.calendar-tools{width:100%;justify-content:space-between}}
 .staff-quick-hint{margin:.2rem 0 0;font-size:.85rem;color:#3344b7}
+
+/* Mobile hardening: no iOS focus zoom, 44px tap targets, no double-tap zoom, notch-safe padding. */
+input,select,textarea{font-size:max(1rem,16px)}
+select,.quiet,.dates button,.week-lesson,.calendar-modes button{min-height:44px;touch-action:manipulation}
+.quiet{padding:.4rem 0}
+button,label,input[type=checkbox]{touch-action:manipulation}
+.person label{min-height:44px;display:inline-flex;align-items:center;gap:.4rem}
+.shell{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+@media(max-width:620px){.calendar-context{top:env(safe-area-inset-top,0)}}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
@@ -350,7 +359,10 @@ const role=$("role");
 const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
-let calendarMode=typeof window!=="undefined"&&typeof window.matchMedia==="function"&&window.matchMedia("(min-width: 850px)").matches?"week":"day";
+const wideQuery=typeof window!=="undefined"&&typeof window.matchMedia==="function"?window.matchMedia("(min-width: 850px)"):null;
+let calendarMode=wideQuery?.matches?"week":"day", calendarModeChosen=false;
+// Follow rotation/resize until the user picks a view explicitly.
+wideQuery?.addEventListener?.("change",e=>{if(calendarModeChosen||busy)return;calendarMode=e.matches?"week":"day";render();});
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
@@ -375,7 +387,7 @@ function draftNote(saved,draft){
  return "저장 전 변경 · 저장 후 예상 잔여 "+next+"회";
 }
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
-function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;}
+function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;if(typeof $("error").scrollIntoView==="function")$("error").scrollIntoView({block:"nearest"});}
 function clear(){ $("error").hidden=true;$("notice").textContent="";}
 function fromBrowser(){
   let raw=null;try{raw=localStorage.getItem(KEY);}catch{}
@@ -1098,7 +1110,7 @@ document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;cons
 $("calendarMode")?.addEventListener("click",e=>{
  const button=e.target.closest("[data-mode-view]");
  if(!button||busy)return;
- calendarMode=button.dataset.modeView;clear();render();
+ calendarMode=button.dataset.modeView;calendarModeChosen=true;clear();render();
 });
 $("weekBoard")?.addEventListener("click",e=>{
  const button=e.target.closest("[data-slot-open]");
@@ -1171,7 +1183,7 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <p id="staffGateHelp">운영자가 발급한 일회용 코드 또는 로컬 실행 화면의 코드로 로그인하세요. 실제 직원 정보나 비밀번호를 입력하지 마세요.</p>
 <form id="staffSignIn" aria-describedby="staffGateHelp" hidden>
 <label for="staffRole">체험 계정</label><select name="role" id="staffRole"><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option><option value="admin">운영자</option></select>
-<label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="password" autocomplete="off" required>
+<label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" required>
 <p id="staffQuickHint" class="staff-quick-hint" hidden>로컬 시범용 고정 코드가 자동 입력되었습니다. 바로 로그인하세요.</p>
 <button type="submit" class="save">로그인</button>
 </form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>

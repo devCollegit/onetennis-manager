@@ -156,3 +156,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline-color:#455
 .draft-note{color:#3344b7}
 @media(max-width:620px){.calendar-tools{width:100%;justify-content:space-between}}
 .staff-quick-hint{margin:.2rem 0 0;font-size:.85rem;color:#3344b7}
+
+/* Mobile hardening: no iOS focus zoom, 44px tap targets, no double-tap zoom, notch-safe padding. */
+input,select,textarea{font-size:max(1rem,16px)}
+select,.quiet,.dates button,.week-lesson,.calendar-modes button{min-height:44px;touch-action:manipulation}
+.quiet{padding:.4rem 0}
+button,label,input[type=checkbox]{touch-action:manipulation}
+.person label{min-height:44px;display:inline-flex;align-items:center;gap:.4rem}
+.shell{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+@media(max-width:620px){.calendar-context{top:env(safe-area-inset-top,0)}}

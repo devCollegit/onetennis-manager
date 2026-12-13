@@ -190,7 +190,10 @@ const role=$("role");
 const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
-let calendarMode=typeof window!=="undefined"&&typeof window.matchMedia==="function"&&window.matchMedia("(min-width: 850px)").matches?"week":"day";
+const wideQuery=typeof window!=="undefined"&&typeof window.matchMedia==="function"?window.matchMedia("(min-width: 850px)"):null;
+let calendarMode=wideQuery?.matches?"week":"day", calendarModeChosen=false;
+// Follow rotation/resize until the user picks a view explicitly.
+wideQuery?.addEventListener?.("change",e=>{if(calendarModeChosen||busy)return;calendarMode=e.matches?"week":"day";render();});
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
@@ -215,7 +218,7 @@ function draftNote(saved,draft){
  return "저장 전 변경 · 저장 후 예상 잔여 "+next+"회";
 }
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
-function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;}
+function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;if(typeof $("error").scrollIntoView==="function")$("error").scrollIntoView({block:"nearest"});}
 function clear(){ $("error").hidden=true;$("notice").textContent="";}
 function fromBrowser(){
   let raw=null;try{raw=localStorage.getItem(KEY);}catch{}
@@ -938,7 +941,7 @@ document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;cons
 $("calendarMode")?.addEventListener("click",e=>{
  const button=e.target.closest("[data-mode-view]");
  if(!button||busy)return;
- calendarMode=button.dataset.modeView;clear();render();
+ calendarMode=button.dataset.modeView;calendarModeChosen=true;clear();render();
 });
 $("weekBoard")?.addEventListener("click",e=>{
  const button=e.target.closest("[data-slot-open]");

@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko" data-mode="server"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>원테니스 매니저 · 체험판</title><meta name="description" content="가상 회원으로 시간표와 출결, 수강권 흐름을 확인하는 원테니스 체험판"><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head>
+<!doctype html><html lang="ko" data-mode="server"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>원테니스 매니저 · 체험판</title><meta name="description" content="가상 회원으로 시간표와 출결, 수강권 흐름을 확인하는 원테니스 체험판"><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head>
 <body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10"/><path d="M8 10c6 3 8 8 7 16M17 6c-1 8 1 13 7 16"/></svg></span><div><strong>ONE<span>TENNIS</span></strong><small>원테니스 매니저</small></div></div><div id="staffBar" class="staff-bar" hidden><strong id="staffIdentity"></strong><button type="button" id="staffSignOut" class="secondary">로그아웃</button></div><label id="demoRole" class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
 <main class="shell"><section class="hero" aria-labelledby="heading">
 <div class="hero-copy"><p class="overline"><i aria-hidden="true"></i> ONETENNIS CLUB DESK</p><h1 id="heading">레슨 운영,<br><em>한 코트에.</em></h1><p class="hero-description">시간표부터 출결, 수강권까지.<br>코트에 집중할 수 있게.</p></div>
@@ -17,7 +17,7 @@
 <p id="staffGateHelp">운영자가 발급한 일회용 코드 또는 로컬 실행 화면의 코드로 로그인하세요. 실제 직원 정보나 비밀번호를 입력하지 마세요.</p>
 <form id="staffSignIn" aria-describedby="staffGateHelp" hidden>
 <label for="staffRole">체험 계정</label><select name="role" id="staffRole"><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option><option value="admin">운영자</option></select>
-<label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="password" autocomplete="off" required>
+<label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" required>
 <p id="staffQuickHint" class="staff-quick-hint" hidden>로컬 시범용 고정 코드가 자동 입력되었습니다. 바로 로그인하세요.</p>
 <button type="submit" class="save">로그인</button>
 </form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>
