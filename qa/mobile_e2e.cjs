@@ -344,6 +344,14 @@ async function runOperatorPreviewCase(browser, width) {
     await preview.tap();
     await exportPanel.getByText('2026-12-15 ~ 2026-12-15 · 0행',{exact:true}).waitFor({state:'visible'});
     await noHorizontalOverflow(admin,width,'export empty preview');
+    await exportPanel.getByLabel('시작일').fill('2026-12-16');
+    await exportPanel.getByLabel('종료일').fill('2026-12-14');
+    await preview.tap();
+    await exportPanel.getByText(/종료일은 시작일과 같거나 뒤여야/).waitFor({state:'visible'});
+    assert.doesNotMatch(await exportPanel.locator('#exportStatus').textContent(),/31일/);
+    assert.ok(await download.isDisabled());
+    assert.equal(await exportPanel.locator('#exportRows li').count(),0);
+    await noHorizontalOverflow(admin,width,'export reversed range');
     assert.deepEqual(requests.filter(([,p])=>p.includes('/api/attendance-export')),[
       ['GET','/api/attendance-export-preview'],['GET','/api/attendance-export.xlsx'],['GET','/api/attendance-export-preview']
     ]);
@@ -363,7 +371,7 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await coach.locator('#renewalDue').isHidden());
     assert.ok(await coach.locator('#renewalHistory').isHidden());
     assert.deepEqual(coachDueRequests,[]);
-    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3, newest-first history only for owner; owner-only export preview, actual XLSX download and stale-date reset; no overflow.`);
+    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3, newest-first history only for owner; owner-only export preview, actual XLSX download, stale-date reset and reversed-range guidance; no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }

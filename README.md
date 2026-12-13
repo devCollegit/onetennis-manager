@@ -58,7 +58,7 @@ npx playwright install chromium
 node qa/mobile_e2e.cjs
 ```
 
-별도 Chromium을 사용하려면 `CHROMIUM_EXECUTABLE`에 실행 파일을 지정합니다. 이 테스트는 320·390px마다 새 로컬 서버와 임시 SQLite를 실행한 뒤 정리합니다. 코치 로그인과 담당 회원 표시, 조작 버튼 잘림·가로 스크롤, 그룹 수업에서 한 회원만 차감한 결과와 새로고침 후 유지를 검사합니다. 실제 iPhone 또는 Safari 검수와는 별개입니다.
+별도 Chromium을 사용하려면 `CHROMIUM_EXECUTABLE`에 실행 파일을 지정합니다. 설치된 Playwright 버전과 캐시된 Chromium 버전이 다를 때도 이미 받은 `~/Library/Caches/ms-playwright/chromium_headless_shell-*/…/chrome-headless-shell`을 지정하면 새로 내려받지 않고 실행할 수 있습니다. 이 테스트는 320·390px마다 새 로컬 서버와 임시 SQLite를 실행한 뒤 정리합니다. 코치 로그인과 담당 회원 표시, 조작 버튼 잘림·가로 스크롤, 그룹 수업에서 한 회원만 차감한 결과와 새로고침 후 유지를 검사합니다. 실제 iPhone 또는 Safari 검수와는 별개입니다.
 
 ### 다음 주 시간표 미리보기
 

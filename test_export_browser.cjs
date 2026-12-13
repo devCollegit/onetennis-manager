@@ -52,7 +52,7 @@ async function harness() {
  const showPreview = async (range,label) => {
   const preview=startPreview(range);preview.resolve(json(200,report(range,label)));await preview.pending;
  };
- return {nodes,downloads,open,click,changeRange,take,startPreview,showPreview};
+ return {nodes,calls,downloads,open,click,changeRange,take,startPreview,showPreview};
 }
 (async()=>{
  {
@@ -105,5 +105,22 @@ async function harness() {
   assert.equal(h.nodes.workArea.hidden,false);
   assert.match(h.nodes.exportStatus.textContent,/0행/);
  }
- console.log('PASS: late preview/download, current 401/403, recoverable 503/offline, and stale 401 (DOM unit simulation).');
+ {
+  const h=await harness();h.open();await h.showPreview(rangeA,'가상회원');
+  const reversed=['2026-12-16','2026-12-14'], tooLong=['2026-12-01','2027-01-01'];
+  for(const [range,expected,forbidden] of [[reversed,/종료일은 시작일과 같거나 뒤여야/,/31일/],[tooLong,/최대 31일/,/종료일은 시작일과/]]){
+   h.changeRange(range);
+   assert.equal(h.nodes.exportDownload.disabled,true);
+   await h.nodes.exportForm.events.submit({preventDefault(){}});
+   assert.equal(h.calls.length,0,'no request for an invalid range');
+   assert.match(h.nodes.exportStatus.textContent,expected);
+   assert.doesNotMatch(h.nodes.exportStatus.textContent,forbidden);
+   assert.equal(h.nodes.exportRows.innerHTML,'');
+   assert.equal(h.nodes.exportDownload.disabled,true);
+  }
+  h.changeRange(rangeB);await h.showPreview(rangeB,null);
+  assert.match(h.nodes.exportStatus.textContent,/0행/);
+  assert.equal(h.nodes.exportDownload.disabled,false);
+ }
+ console.log('PASS: late preview/download, current 401/403, recoverable 503/offline, stale 401, and reversed/over-31-day range messages without requests (DOM unit simulation).');
 })().catch(err=>{console.error(err);process.exitCode=1});

@@ -149,6 +149,20 @@ class AttendanceExportTest(unittest.TestCase):
         status, report, _ = self.call(PATH + "?start=2027-01-01&end=2027-01-31", cookie=owner)
         self.assertEqual((status, report["rows"], report["rowCount"]), (200, [], 0))
 
+    def test_reversed_range_explains_order_not_maximum(self):
+        self.start()
+        owner = self.login("admin")
+        for path in [PATH, "/api/attendance-export.xlsx"]:
+            status, body, _ = self.call(path + "?start=2026-12-16&end=2026-12-14", cookie=owner)
+            self.assertEqual(status, 400, path)
+            self.assertIn("종료일은 시작일과 같거나 뒤여야", body["error"], path)
+            self.assertNotIn("31일", body["error"], path)
+        status, body, _ = self.call(PATH + "?start=2026-12-01&end=2027-01-01", cookie=owner)
+        self.assertEqual(status, 400)
+        self.assertIn("최대 31일", body["error"])
+        status, report, _ = self.call(PATH + "?start=2026-12-14&end=2026-12-14", cookie=owner)
+        self.assertEqual((status, report["rowCount"]), (200, 4))  # same-day range is inclusive
+
     def test_xlsx_attachment_reuses_preview_scope_and_date_filter(self):
         self.start()
         path = "/api/attendance-export.xlsx"

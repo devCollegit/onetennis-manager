@@ -625,7 +625,11 @@ function attendanceRange(){
  const start=$("exportStart").value,end=$("exportEnd").value;
  const iso=/^\d{4}-\d{2}-\d{2}$/;
  const days=(Date.parse(end)-Date.parse(start))/86400000;
- if(!iso.test(start)||!iso.test(end)||!Number.isInteger(days)||days<0||days>=31)
+ if(!iso.test(start)||!iso.test(end)||!Number.isInteger(days))
+  throw new Error("시작일과 종료일을 모두 선택해 주세요.");
+ if(days<0)
+  throw new Error("종료일은 시작일과 같거나 뒤여야 합니다. 날짜 순서를 확인해 주세요.");
+ if(days>=31)
   throw new Error("시작일부터 종료일까지 최대 31일을 선택해 주세요.");
  return {start,end,query:new URLSearchParams({start,end}).toString()};
 }

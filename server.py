@@ -330,7 +330,9 @@ def parse_export_range(query):
         start, end = (date.fromisoformat(params[key][0]) for key in ("start", "end"))
     except ValueError:
         raise ApiError(400, message) from None
-    if not 0 <= (end - start).days < 31:
+    if end < start:
+        raise ApiError(400, "종료일은 시작일과 같거나 뒤여야 합니다. 날짜 순서를 확인해 주세요.")
+    if (end - start).days >= 31:
         raise ApiError(400, "시작일부터 종료일까지 최대 31일을 선택해 주세요.")
     return start.isoformat(), end.isoformat()
 
