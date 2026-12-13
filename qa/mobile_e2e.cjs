@@ -377,6 +377,76 @@ async function runOperatorPreviewCase(browser, width) {
   }
 }
 
+async function runStaleCorrectionCase(browser, width) {
+  // Owner's screen is stale after the coach reverted a deduction; saving must not silently re-deduct.
+  const server = await startServer();
+  const contexts = [];
+  try {
+    async function login(role, code) {
+      const context = await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
+      contexts.push(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(7000);
+      await page.goto(server.address);
+      const gate = page.locator('#staffSignIn');
+      await gate.getByLabel('체험 계정').selectOption(role);
+      await gate.getByLabel('체험 코드').fill(code);
+      await gate.getByRole('button',{name:'로그인',exact:true}).tap();
+      await page.locator('#workArea').waitFor({state:'visible'});
+      return page;
+    }
+    const coach = await login('coach-a', server.coachCode);
+    const owner = await login('admin', server.adminCode);
+    const row = page => page.locator('form[data-slot="s1"][data-member="m1"]');
+    const other = page => page.locator('form[data-slot="s1"][data-member="m2"]');
+    async function save(page, status, deducted) {
+      const form = row(page);
+      await form.locator('select[name="status"]').selectOption(status);
+      if (await form.locator('input[name="deducted"]').isChecked() !== deducted) await form.locator('input[name="deducted"]').tap();
+      await form.getByRole('button',{name:'저장',exact:true}).tap();
+    }
+    await row(owner).waitFor({state:'visible'});
+    await save(coach, 'present', true);
+    await coach.waitForFunction(() => document.querySelector('#notice')?.textContent.includes('차감했습니다'));
+    await owner.reload();
+    await row(owner).waitFor({state:'visible'});
+    assert.equal(await row(owner).locator('b').textContent(), '3');
+    await save(coach, 'absent', false);
+    await coach.waitForFunction(() => document.querySelector('#notice')?.textContent.includes('되돌렸습니다'));
+    assert.equal(await row(coach).locator('b').textContent(), '4');
+
+    assert.equal(await row(owner).locator('b').textContent(), '3', 'owner screen is intentionally stale');
+    await row(owner).getByRole('button',{name:'저장',exact:true}).tap();
+    const error = owner.locator('#error');
+    await error.getByText(/다른 화면에서 이 출결이 먼저 바뀌었습니다/).waitFor({state:'visible'});
+    await inViewport(error, owner, width, 'stale conflict message');
+    assert.equal(await owner.locator('#notice').textContent(), '');
+    await owner.waitForFunction(() => document.querySelector('form[data-slot="s1"][data-member="m1"] b')?.textContent === '4');
+    assert.equal(await row(owner).locator('select[name="status"]').inputValue(), 'present');
+    assert.ok(await row(owner).locator('input[name="deducted"]').isChecked());
+    await row(owner).getByText(/저장 전 변경 · 저장 후 예상 잔여 3회/).waitFor({state:'visible'});
+    assert.equal(await row(coach).locator('b').textContent(), '4');
+    assert.equal(await other(owner).locator('b').textContent(), '2');
+    await noHorizontalOverflow(owner, width, 'stale conflict');
+
+    await row(owner).getByRole('button',{name:'저장',exact:true}).tap();
+    await owner.waitForFunction(() => document.querySelector('#notice')?.textContent.includes('차감했습니다'));
+    assert.equal(await row(owner).locator('b').textContent(), '3');
+    await coach.reload();
+    await row(coach).waitFor({state:'visible'});
+    assert.equal(await row(coach).locator('b').textContent(), '3');
+    assert.equal(await row(coach).locator('select[name="status"]').inputValue(), 'present');
+    const history = await owner.locator('#historyList li').allTextContents();
+    assert.equal(history.length, 3);
+    assert.match(history[0], /결석 → 출석 · 1회 차감/);
+    assert.match(history[1], /출석 → 결석 · 1회 복구/);
+    assert.match(history[2], /미기록 → 출석 · 1회 차감/);
+    console.log(`${width}px PASS: stale owner save is refused with a visible explanation, reloads the coach's correction, and only an informed re-save deducts.`);
+  } finally {
+    try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
+  }
+}
+
 (async () => {
   const { chromium } = getPlaywright();
   let browser;
@@ -386,6 +456,7 @@ async function runOperatorPreviewCase(browser, width) {
     for (const width of [320, 390]) {
       await runCase(browser, width);
       await runOperatorPreviewCase(browser, width);
+      await runStaleCorrectionCase(browser, width);
     }
   } finally {
     await browser?.close();

@@ -129,6 +129,30 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(initial, self.state())
         self.assertEqual(0, self.log_count())
 
+    def test_stale_screen_cannot_rededuct_after_other_role_corrected(self):
+        """Owner's screen still shows present+deducted after the coach reverted it."""
+        seen = {"status": "pending", "deducted": False}
+        self.assertEqual(3, balance(self.change(dict(request_payload(deducted=True), expected=seen))))
+        seen = {"status": "present", "deducted": True}
+        self.assertEqual(4, balance(self.change(
+            dict(request_payload(status="absent"), expected=seen), "coach-a")))
+        before = self.state()
+        with self.assertRaises(ApiError) as error:
+            self.change(dict(request_payload(deducted=True), expected=seen))
+        self.assertEqual(409, error.exception.status)
+        self.assertIn("다른 화면에서", str(error.exception))
+        self.assertEqual(before, self.state())
+        self.assertEqual(2, self.log_count())
+        current = {"status": "absent", "deducted": False}
+        self.assertEqual(3, balance(self.change(dict(request_payload(deducted=True), expected=current))))
+        self.assertEqual(3, balance(self.change(request_payload(deducted=True))))
+        for bad in [{"status": "present"}, {"status": "nope", "deducted": True},
+                    {"status": "present", "deducted": 1}, "present", None]:
+            with self.subTest(bad=bad), self.assertRaises(ApiError) as error:
+                self.change(dict(request_payload(), expected=bad))
+            self.assertEqual(400, error.exception.status)
+        self.assertEqual(3, self.log_count())
+
     def test_bad_request_never_mutates(self):
         initial = self.state()
         invalid = [[], {}, dict(request_payload(), paid=True),

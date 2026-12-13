@@ -357,8 +357,22 @@ def attendance_export_preview(db, query):
     return {"start": start, "end": end, "rowCount": len(rows), "rows": rows}
 
 
+STALE_ATTENDANCE = "다른 화면에서 이 출결이 먼저 바뀌었습니다. 새로 불러온 값을 확인한 뒤 다시 저장해 주세요."
+
+
+def parse_expected_attendance(data):
+    """Optional snapshot of what the saver saw; None when the client sent none."""
+    if "expected" not in data:
+        return None
+    expected = data["expected"]
+    if (not isinstance(expected, dict) or set(expected) != {"status", "deducted"}
+            or expected["status"] not in STATUSES or type(expected["deducted"]) is not bool):
+        raise ApiError(400, "저장 전 출결 상태를 확인할 수 없습니다. 화면을 새로 불러와 주세요.")
+    return expected["status"], int(expected["deducted"])
+
+
 def parse_attendance(data):
-    if not isinstance(data, dict) or set(data) != {"slotId", "memberId", "status", "deducted"}:
+    if not isinstance(data, dict) or set(data) - {"expected"} != {"slotId", "memberId", "status", "deducted"}:
         raise ApiError(400, "수업, 회원, 출결 상태, 차감 여부가 필요합니다.")
     slot, member, status, deducted = (data[k] for k in ("slotId", "memberId", "status", "deducted"))
     if any(not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value)
@@ -374,6 +388,7 @@ def parse_attendance(data):
 def save_attendance(db, role, data, *, include_assignment=False):
     validate_role(role)
     slot, member, status, deducted = parse_attendance(data)
+    expected = parse_expected_attendance(data)
     with closing(connect(db)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         record = conn.execute("""
@@ -385,6 +400,8 @@ def save_attendance(db, role, data, *, include_assignment=False):
             role != "admin" and (role != record["slot_coach"] or role != record["member_coach"])
         ):
             raise ApiError(404, "수정할 수 있는 수업·회원 기록이 없습니다.")
+        if expected is not None and expected != (record["status"], record["deducted"]):
+            raise ApiError(409, STALE_ATTENDANCE)
         remaining = record["remaining"] + record["deducted"] - deducted
         if remaining < 0:
             raise ApiError(409, "잔여 횟수가 없어 차감할 수 없습니다.")

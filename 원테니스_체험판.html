@@ -195,11 +195,13 @@ function scope(data,role){
     members:data.members.filter(m=>allowed(m.coach)).map(({paid,...m})=>{const member={...m,lessonNote:typeof m.lessonNote==="string"?m.lessonNote:""};return role==="admin"?{...member,paid}:member;}),
     ...(role==="admin"?{history:Array.isArray(data.history)?data.history.slice(0,20):[]}:{})};
 }
-function applyAttendance(data,role,{slotId,memberId,status,deducted}){
+const STALE_ATTENDANCE="다른 화면에서 이 출결이 먼저 바뀌었습니다. 새로 불러온 값을 확인한 뒤 다시 저장해 주세요.";
+function applyAttendance(data,role,{slotId,memberId,status,deducted,expected}){
   const slot=data.slots.find(s=>s.id===slotId);
   const person=data.members.find(m=>m.id===memberId);
   const row=slot?.members.find(m=>m.id===memberId);
   if(!slot||!person||!row||(role!=="admin"&&(slot.coach!==role||person.coach!==role))) throw new Error("이 수업의 회원을 수정할 수 없습니다.");
+  if(expected&&(expected.status!==row.status||expected.deducted!==row.deducted)){const e=new Error(STALE_ATTENDANCE);e.status=409;throw e;}
   if(!Object.prototype.hasOwnProperty.call(STATUS,status)||typeof deducted!=="boolean") throw new Error("출결과 차감 값을 확인해 주세요.");
   if(deducted&&status==="pending") throw new Error("출결을 먼저 정해 주세요.");
   const next=person.remaining+Number(row.deducted)-Number(deducted);
@@ -243,6 +245,9 @@ const rowKey=(slot,member)=>JSON.stringify([slot,member]);
 function readRow(form){
  return {slotId:form.dataset.slot,memberId:form.dataset.member,status:form.elements.status.value,deducted:form.elements.deducted.checked};
 }
+function attendancePayload(data,before){
+ return before?{...data,expected:{status:before.status,deducted:before.deducted}}:data;
+}
 function storedRow(data){return state?.slots.find(s=>s.id===data.slotId)?.members.find(m=>m.id===data.memberId);}
 function draftNote(saved,draft){
  if(!draft)return "";
@@ -275,7 +280,7 @@ async function request(kind,body){
   }
   let data;
   try{data=await res.json();}catch{throw new Error("데모 서버 응답을 읽지 못했습니다.");}
-  if(!res.ok) throw new Error(data.error||"저장하지 못했습니다.");
+  if(!res.ok){const err=new Error(data.error||"저장하지 못했습니다.");err.status=res.status;throw err;}
   return data;
 }
 function show(id,visible){const node=$(id);if(node)node.hidden=!visible;}
@@ -942,8 +947,23 @@ $("slots").addEventListener("submit",async e=>{
  if(data.deducted&&data.status==="pending"){stateError(new Error("먼저 출결을 선택해 주세요."));return;}
  busy=true;role.disabled=true;
  for(const control of form.elements)control.disabled=true;
- try{state=await request("attendance",data);drafts.delete(rowKey(data.slotId,data.memberId));render();$("notice").textContent=before?.deducted&&!data.deducted?"저장했습니다. 이전 차감 1회를 되돌렸습니다.":data.deducted&&!before?.deducted?"출결을 저장하고 수강권 1회를 차감했습니다.":"출결을 저장했습니다."; }
- catch(e){stateError(e);for(const control of form.elements)control.disabled=false;}
+ try{state=await request("attendance",attendancePayload(data,before));drafts.delete(rowKey(data.slotId,data.memberId));render();$("notice").textContent=before?.deducted&&!data.deducted?"저장했습니다. 이전 차감 1회를 되돌렸습니다.":data.deducted&&!before?.deducted?"출결을 저장하고 수강권 1회를 차감했습니다.":"출결을 저장했습니다."; }
+ catch(e){
+  stateError(e);
+  if(e?.status===409&&e.message===STALE_ATTENDANCE){
+   // Keep the operator's input as a draft and reload the saved values so the preview compares against the current record.
+   drafts.set(rowKey(data.slotId,data.memberId),data);
+   try{
+    const rev=revision,latest=await request("state");
+    if(rev===revision){
+     state=latest;const now=storedRow(data);
+     if(now&&now.status===data.status&&now.deducted===data.deducted)drafts.delete(rowKey(data.slotId,data.memberId));
+     render();stateError(e);
+    }
+   }catch{}
+  }
+  for(const control of form.elements)control.disabled=false;
+ }
  finally{busy=false;role.disabled=false;}
 });
 $("modeLabel").textContent=browserMode?"저장은 지금 사용 중인 브라우저에만 반영됩니다.":"SQLite 가상 데이터에 저장합니다. 역할 선택은 실제 로그인 기능이 아닙니다.";
