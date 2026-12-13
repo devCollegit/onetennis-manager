@@ -940,7 +940,9 @@ def main():
                         help="Enable a loopback-only staff sign-in rehearsal with synthetic data.")
     parser.add_argument("--quick-codes", action="store_true",
                         help="With --staff-demo: fixed, reusable codes that the sign-in screen fills in automatically (local rehearsal only).")
-    parser.add_argument("--public-host", default=os.environ.get("ONETENNIS_PUBLIC_HOST") or None,
+    parser.add_argument("--public-host",
+                        default=(os.environ.get("ONETENNIS_PUBLIC_HOST") or os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+                                 or None),
                         help="Hosted trial: public hostname (e.g. onetennis-demo.onrender.com). Binds 0.0.0.0, "
                              "accepts that Host/Origin over https, marks the cookie Secure. Synthetic data only.")
     args = parser.parse_args()
@@ -948,7 +950,9 @@ def main():
         parser.error("--quick-codes requires --staff-demo")
     initialize(args.db)
     staff_demo = StaffDemo(quick_codes=args.quick_codes) if args.staff_demo else None
-    bind = "0.0.0.0" if args.public_host else "127.0.0.1"
+    args.public_host = ((args.public_host or "").strip() or os.environ.get("ONETENNIS_PUBLIC_HOST")
+                        or os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "").strip() or None
+    bind = os.environ.get("ONETENNIS_BIND") or ("0.0.0.0" if args.public_host else "127.0.0.1")
     with ThreadingHTTPServer((bind, args.port), make_handler(args.db, staff_demo=staff_demo,
                                                              public_host=args.public_host)) as server:
         if args.public_host:
