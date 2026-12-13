@@ -206,7 +206,7 @@ async function runOperatorPreviewCase(browser, width) {
     await panel.getByText(/겹치는 일정 2건/).waitFor({state:'visible'});
     assert.equal(await panel.locator('.week-preview-entry').count(),6);
     assert.equal(await panel.locator('button,input,select,form').count(),0);
-    const overlap = panel.locator('.week-preview-entry').filter({hasText:'18:20–18:40'});
+    const overlap = panel.locator('.week-preview-entry').filter({has:admin.locator('strong').filter({hasText:'18:20–18:40'})});
     assert.match(await overlap.textContent(),/코치 겹침/);
     assert.match(await overlap.textContent(),/코트 겹침/);
     await noHorizontalOverflow(admin,width,'week preview');

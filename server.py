@@ -182,15 +182,19 @@ def get_week_preview(db):
         start = hour * 60 + minute
         return start, start + row["duration"]
 
+    candidates = [("projection", row) for row in entries] + [("saved", row) for row in existing]
     for entry in entries:
         start, end = interval(entry)
         conflicts = []
-        for other in (*entries, *existing):
+        for source, other in candidates:
             if other is entry or entry["date"] != other["date"]:
                 continue
             other_start, other_end = interval(other)
             if start < other_end and other_start < end:
-                conflicts.extend({"resource": resource, "otherId": other["id"]}
+                other_details = {"otherId": other["id"], "otherSource": source,
+                                 "otherTime": other["time"], "otherDuration": other["duration"],
+                                 "otherCourt": other["court"], "otherCoach": other["coach"]}
+                conflicts.extend({"resource": resource, **other_details}
                                  for resource in ("court", "coach") if entry[resource] == other[resource])
         entry["conflicts"] = conflicts
     return {"weekStart": PREVIEW_WEEK_START, "weekEnd": PREVIEW_WEEK_END, "entries": entries}

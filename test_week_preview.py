@@ -67,6 +67,12 @@ class WeekPreviewTest(unittest.TestCase):
                          {(c["resource"], c["otherId"]) for c in intro["conflicts"]})
         self.assertEqual({("court", intro["id"]), ("coach", intro["id"]), ("court", "concrete-court")},
                          {(c["resource"], c["otherId"]) for c in example["conflicts"]})
+        by_source = {(c["otherSource"], c["otherId"], c["resource"]): c for c in intro["conflicts"]}
+        self.assertEqual(by_source["saved", "concrete-court", "court"], {
+            "resource": "court", "otherId": "concrete-court", "otherSource": "saved",
+            "otherTime": "18:39", "otherDuration": 20, "otherCourt": "1코트", "otherCoach": "coach-b",
+        })
+        self.assertEqual(by_source["projection", example["id"], "coach"]["otherDuration"], 20)
         self.assertTrue(all(not row["conflicts"] for row in result["entries"][2:]))
         self.assertEqual(result, self.call("/api/week-preview", cookie=owner)[1])
         self.assertEqual(snapshot, self.db.read_bytes())

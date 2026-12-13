@@ -361,7 +361,12 @@ function renderWeekPreview(){
  const index=new Map(entries.map(e=>[e.id,e]));
  rows.innerHTML=entries.length?'<ol class="week-preview-list">'+entries.map(e=>{
    const notes=e.conflicts.map(c=>{
-    const other=index.get(c.otherId), target=other?"미리보기 "+other.time+" "+other.title:"이미 등록된 수업";
+    const saved=c.otherSource==="saved";
+    const other=saved?null:index.get(c.otherId);
+    let target=other?"미리보기 "+other.time+"–"+weekEnd(other.time,other.duration)+" "+other.title:"이미 등록된 수업";
+    if(saved&&typeof c.otherTime==="string"&&Number.isInteger(c.otherDuration)){
+     target+=" "+c.otherTime+"–"+weekEnd(c.otherTime,c.otherDuration)+" · "+c.otherCourt+" · "+(COACH[c.otherCoach]||"가상 코치");
+    }
     return '<li>'+esc((c.resource==="coach"?"코치":"코트")+" 겹침 · "+target)+'</li>';
    });
    return '<li class="week-preview-entry"><strong>'+esc(weekDay(e.date)+" "+e.time+"–"+weekEnd(e.time,e.duration)+" · "+e.title)+'</strong><span>'+esc(e.court+" · "+(COACH[e.coach]||"가상 코치")+' · '+e.duration+'분')+'</span>'+

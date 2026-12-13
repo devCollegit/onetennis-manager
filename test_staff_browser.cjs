@@ -48,7 +48,10 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
    {line:3,id:"bad",name:"",status:"invalid",issues:["required"]},
   ]}));});
   if(url==="api/week-preview")return answer(200,{weekStart:"2026-12-21",weekEnd:"2026-12-25",entries:[
-   {id:"preview-1",date:"2026-12-21",time:"18:00",duration:40,court:"1코트",coach:"coach-a",title:"입문 그룹 레슨",conflicts:[{resource:"court",otherId:"preview-2"}]},
+   {id:"preview-1",date:"2026-12-21",time:"18:00",duration:40,court:"1코트",coach:"coach-a",title:"입문 그룹 레슨",conflicts:[
+    {resource:"court",otherId:"preview-2",otherSource:"projection"},
+    {resource:"coach",otherId:"preview-2",otherSource:"saved",otherTime:"18:35",otherDuration:20,otherCourt:"2코트",otherCoach:"coach-a"},
+   ]},
    {id:"preview-2",date:"2026-12-21",time:"18:20",duration:20,court:"1코트",coach:"coach-a",title:"겹침 예시",conflicts:[{resource:"court",otherId:"preview-1"}]},
   ]});
   if(url==="api/staff-invite")return answer(200,{...audit,invitation:{role:"coach-a",code:"TEST-INVITE",expiresAt:"2026-12-12T00:40:00Z"}});
@@ -137,7 +140,8 @@ const submit={preventDefault(){}};
  assert.equal(owner.calls.at(-1)[1].method,undefined);
  assert.equal(owner.ui.weekPreview.hidden,false);
  assert.match(owner.ui.weekPreviewStatus.textContent,/가상 일정 2건 · 겹치는 일정 2건/);
- assert.match(owner.ui.weekPreviewRows.innerHTML,/코트 겹침 · 미리보기 18:20 겹침 예시/);
+ assert.match(owner.ui.weekPreviewRows.innerHTML,/코트 겹침 · 미리보기 18:20–18:40 겹침 예시/);
+ assert.match(owner.ui.weekPreviewRows.innerHTML,/코치 겹침 · 이미 등록된 수업 18:35–18:55 · 2코트 · 코치 A/);
  assert.match(owner.ui.weekPreviewRows.innerHTML,/18:00–18:40/);
  await owner.ui.weekPreviewToggle.events.click();
  assert.equal(owner.ui.weekPreview.hidden,true);
