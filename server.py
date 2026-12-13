@@ -421,11 +421,17 @@ def save_attendance(db, role, data, *, include_assignment=False):
         return make_state(conn, role, include_assignment=include_assignment)
 
 
+STALE_NOTE = "다른 화면에서 이 메모가 먼저 바뀌었습니다. 현재 저장된 메모를 확인한 뒤 다시 저장해 주세요."
+
+
 def save_member_note(db, role, data, *, include_assignment=False):
     validate_role(role)
-    if not isinstance(data, dict) or set(data) != {"memberId", "lessonNote"}:
+    if not isinstance(data, dict) or set(data) - {"expected"} != {"memberId", "lessonNote"}:
         raise ApiError(400, "회원 번호와 레슨 메모가 필요합니다.")
     member, note = data["memberId"], data["lessonNote"]
+    expected = data.get("expected")
+    if "expected" in data and not isinstance(expected, str):
+        raise ApiError(400, "편집 전 메모를 확인할 수 없습니다. 화면을 새로 불러와 주세요.")
     if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
         raise ApiError(400, "회원 번호가 올바르지 않습니다.")
     if not isinstance(note, str):
@@ -437,9 +443,11 @@ def save_member_note(db, role, data, *, include_assignment=False):
         raise ApiError(400, "메모에서 사용할 수 없는 문자가 있습니다.")
     with closing(connect(db)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        record = conn.execute("SELECT coach FROM members WHERE id=?", (member,)).fetchone()
+        record = conn.execute("SELECT coach, lesson_note FROM members WHERE id=?", (member,)).fetchone()
         if record is None or (role != "admin" and role != record["coach"]):
             raise ApiError(404, "수정할 수 있는 회원이 없습니다.")
+        if expected is not None and expected != (record["lesson_note"] or ""):
+            raise ApiError(409, STALE_NOTE)
         conn.execute("UPDATE members SET lesson_note=? WHERE id=?", (note, member))
         return make_state(conn, role, include_assignment=include_assignment)
 

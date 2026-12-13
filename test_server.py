@@ -196,6 +196,22 @@ class DemoTest(unittest.TestCase):
         cleared = save_member_note(self.path, "admin", {"memberId": "m1", "lessonNote": " "})
         self.assertEqual("", next(row["lessonNote"] for row in cleared["members"] if row["id"] == "m1"))
 
+    def test_stale_note_editor_cannot_overwrite_other_role(self):
+        note = lambda role, text, **extra: save_member_note(
+            self.path, role, {"memberId": "m1", "lessonNote": text, **extra})
+        self.assertEqual("코치 메모", note("coach-a", "코치 메모", expected="")["members"][0]["lessonNote"])
+        with self.assertRaises(ApiError) as error:
+            note("admin", "원장의 오래된 편집", expected="")
+        self.assertEqual(409, error.exception.status)
+        self.assertIn("다른 화면에서", str(error.exception))
+        self.assertEqual("코치 메모", get_state(self.path, "coach-a")["members"][0]["lessonNote"])
+        self.assertEqual("합친 메모", note("admin", "합친 메모", expected="코치 메모")["members"][0]["lessonNote"])
+        self.assertEqual("옛 방식", note("admin", "옛 방식")["members"][0]["lessonNote"])
+        with self.assertRaises(ApiError) as error:
+            note("admin", "형식 오류", expected=None)
+        self.assertEqual(400, error.exception.status)
+        self.assertEqual("옛 방식", get_state(self.path, "admin")["members"][0]["lessonNote"])
+
     def test_member_note_scope_and_validation(self):
         initial = self.state()
         for member, note, code in (

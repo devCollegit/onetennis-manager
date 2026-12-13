@@ -22,7 +22,7 @@
 ## 파일 구성과 검수 결과
 - `개발문서.md`: 구현 범위, 원장님 확인 사항, 실제 운영 전 요건.
 - `server.py`, `web/`: SQLite 서버와 화면 코드.
-- `test_server.py` 등: `python3 -m unittest discover -q`, 56개 통과.
+- `test_server.py` 등: `python3 -m unittest discover -q`, 57개 통과.
 - `test_browser.cjs`: Node.js가 있을 때 `node test_browser.cjs`, 브라우저용 로직 14개 확인 통과.
 - `python3 build_standalone.py`: 웹 소스로 단독 HTML 재생성.
 - `node test_member_browser.cjs`: 역할별 회원 목록·검색, 메모 저장·삭제와 저장 실패 시 임시 입력 유지.

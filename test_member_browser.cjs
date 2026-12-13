@@ -69,9 +69,15 @@ function form(ui,member,value){
  await form(failing.ui,"m1","다시 시도할 가상 메모").save();
  const request=failing.lastRequest();
  assert.equal(request.url,"api/member-note?role=admin");
- assert.deepEqual(JSON.parse(request.options.body),{memberId:"m1",lessonNote:"다시 시도할 가상 메모"});
+ assert.deepEqual(JSON.parse(request.options.body),{memberId:"m1",lessonNote:"다시 시도할 가상 메모",expected:""});
  assert.match(failing.ui.error.textContent,/일시적 저장 실패/);
  search(failing.ui,"가람");
  assert.match(failing.ui.memberList.innerHTML,/다시 시도할 가상 메모/);
- console.log("Member UI: role scope, search, Unicode length, editor isolation, escaped save/reload/clear, server route and failed-save draft PASS.");
+ const stale=seed();
+applyMemberNote(stale,"coach-a",{memberId:"m1",lessonNote:"코치가 먼저 저장",expected:""});
+assert.throws(()=>applyMemberNote(stale,"admin",{memberId:"m1",lessonNote:"원장의 오래된 편집",expected:""}),e=>e.status===409&&/다른 화면에서/.test(e.message));
+assert.equal(stale.members[0].lessonNote,"코치가 먼저 저장");
+assert.equal(applyMemberNote(stale,"admin",{memberId:"m1",lessonNote:"합친 메모",expected:"코치가 먼저 저장"}).members[0].lessonNote,"합친 메모");
+assert.equal(applyMemberNote(stale,"admin",{memberId:"m1",lessonNote:"옛 방식"}).members[0].lessonNote,"옛 방식");
+console.log("Member UI: role scope, search, Unicode length, editor isolation, escaped save/reload/clear, server route, failed-save draft and stale-note refusal PASS.");
 })().catch(e=>{console.error(e);process.exitCode=1});

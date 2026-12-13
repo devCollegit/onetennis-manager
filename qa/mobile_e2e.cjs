@@ -441,7 +441,39 @@ async function runStaleCorrectionCase(browser, width) {
     assert.match(history[0], /결석 → 출석 · 1회 차감/);
     assert.match(history[1], /출석 → 결석 · 1회 복구/);
     assert.match(history[2], /미기록 → 출석 · 1회 차감/);
-    console.log(`${width}px PASS: stale owner save is refused with a visible explanation, reloads the coach's correction, and only an informed re-save deducts.`);
+
+    // Lesson note: the coach saves first; the owner's already-open editor must not overwrite it silently.
+    for (const page of [coach, owner]) {
+      await page.getByRole('button',{name:'회원·수강권',exact:true}).tap();
+      await page.locator('#memberList').getByText('가상회원 가람',{exact:true}).waitFor({state:'visible'});
+    }
+    const card = page => page.locator('#memberList article.member').filter({hasText:'가상회원 가람'});
+    await card(coach).getByRole('button',{name:'메모 수정',exact:true}).tap();
+    await card(owner).getByRole('button',{name:'메모 수정',exact:true}).tap();
+    await card(coach).locator('textarea').fill('코치: 포핸드 그립 교정 중');
+    await card(coach).getByRole('button',{name:'메모 저장',exact:true}).tap();
+    await coach.waitForFunction(() => document.querySelector('#notice')?.textContent.includes('메모를 저장'));
+    await card(owner).locator('textarea').fill('원장: 12월 재등록 상담 예정');
+    await card(owner).getByRole('button',{name:'메모 저장',exact:true}).tap();
+    await error.getByText(/다른 화면에서 이 메모가 먼저 바뀌었습니다/).waitFor({state:'visible'});
+    const conflict = card(owner).locator('.note-conflict');
+    await conflict.getByText('코치: 포핸드 그립 교정 중',{exact:true}).waitFor({state:'visible'});
+    await inViewport(conflict, owner, width, 'current saved note');
+    assert.equal(await card(owner).locator('textarea').inputValue(), '원장: 12월 재등록 상담 예정');
+    assert.equal(await card(owner).locator('textarea').isDisabled(), false);
+    await coach.reload();
+    await coach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
+    await card(coach).getByText('코치: 포핸드 그립 교정 중',{exact:true}).waitFor({state:'visible'});
+    await noHorizontalOverflow(owner, width, 'note conflict');
+    await card(owner).locator('textarea').fill('코치: 포핸드 그립 교정 중 / 원장: 12월 재등록 상담 예정');
+    await card(owner).getByRole('button',{name:'메모 저장',exact:true}).tap();
+    await owner.waitForFunction(() => document.querySelector('#notice')?.textContent.includes('메모를 저장'));
+    assert.equal(await card(owner).locator('.note-conflict').count(), 0);
+    await coach.reload();
+    await coach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
+    await card(coach).getByText('코치: 포핸드 그립 교정 중 / 원장: 12월 재등록 상담 예정',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await card(coach).locator('.pill').first().textContent(), '잔여 3회', 'note save leaves balance alone');
+    console.log(`${width}px PASS: stale owner save is refused with a visible explanation, reloads the coach's correction, and only an informed re-save deducts; stale note editor shows the saved note and keeps typed text until an informed re-save.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }

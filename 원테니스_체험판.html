@@ -57,6 +57,7 @@ form#renewalPreviewForm{display:grid;gap:10px}
 .export-dates label{font-weight:700}
 .export-list .week-preview-entry{overflow-wrap:anywhere}
 @media(max-width:400px){.export-dates{grid-template-columns:minmax(0,1fr)}}
+.note-conflict{margin:0;padding:.5rem .7rem;border:1px solid #d9b56a;border-radius:.5rem;background:#fff8e6;color:#4a3a10;font-size:.92rem}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
@@ -219,9 +220,11 @@ function normalizeLessonNote(value){
   if([...note].length>120)throw new Error("레슨 메모는 120자 이내로 입력해 주세요.");
   return note;
 }
-function applyMemberNote(data,role,{memberId,lessonNote}){
+const STALE_NOTE="다른 화면에서 이 메모가 먼저 바뀌었습니다. 현재 저장된 메모를 확인한 뒤 다시 저장해 주세요.";
+function applyMemberNote(data,role,{memberId,lessonNote,expected}){
   const member=data.members.find(m=>m.id===memberId);
   if(!member||(role!=="admin"&&member.coach!==role))throw new Error("이 회원의 메모를 수정할 수 없습니다.");
+  if(typeof expected==="string"&&expected!==(member.lessonNote||"")){const e=new Error(STALE_NOTE);e.status=409;throw e;}
   member.lessonNote=normalizeLessonNote(lessonNote);
   return scope(data,role);
 }
@@ -819,7 +822,7 @@ function renderMembers(){
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
   return '<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
-   (editing?'<form class="member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small><div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':
+   (editing?'<form class="member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':
    '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p><button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(memberEdit||assignmentEdit?' disabled':'')+'>메모 수정</button></div>')+renderAssignment(m)+'</article>';
  }).join("");
 }
@@ -884,7 +887,7 @@ if(memberList){
   }
   const m=state?.members?.find(m=>m.id===button.dataset.member);
   if(button.dataset.editNote!=="open"||!m||memberEdit||assignmentEdit)return;
-  memberEdit={id:m.id,text:m.lessonNote||""};clear();renderMembers();
+  memberEdit={id:m.id,text:m.lessonNote||"",base:m.lessonNote||""};clear();renderMembers();
   $("member-note-"+m.id)?.focus();
  });
  memberList.addEventListener("input",e=>{
@@ -923,8 +926,21 @@ if(memberList){
   busy=true;role.disabled=true;
   if($("memberSearch"))$("memberSearch").disabled=true;
   for(const control of f.elements)control.disabled=true;
-  try{state=await request("member-note",{memberId:memberEdit.id,lessonNote});memberEdit=null;render();$("notice").textContent=lessonNote?"레슨 메모를 저장했습니다.":"레슨 메모를 지웠습니다.";}
-  catch(err){stateError(err);for(const control of f.elements)control.disabled=false;}
+  try{state=await request("member-note",{memberId:memberEdit.id,lessonNote,expected:memberEdit.base});memberEdit=null;render();$("notice").textContent=lessonNote?"레슨 메모를 저장했습니다.":"레슨 메모를 지웠습니다.";}
+  catch(err){
+   stateError(err);
+   if(err?.status===409&&err.message===STALE_NOTE&&memberEdit){
+    // Reload the saved note so the next save compares against it; the typed text stays in the editor.
+    try{
+     const rev=revision,latest=await request("state");
+     if(rev===revision&&memberEdit){
+      state=latest;const current=state.members.find(m=>m.id===memberEdit.id)?.lessonNote||"";
+      memberEdit.base=current;memberEdit.conflict=current;render();stateError(err);return;
+     }
+    }catch{}
+   }
+   for(const control of f.elements)control.disabled=false;
+  }
   finally{busy=false;role.disabled=false;if($("memberSearch"))$("memberSearch").disabled=false;}
  });
 }

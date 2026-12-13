@@ -56,3 +56,4 @@ form#renewalPreviewForm{display:grid;gap:10px}
 .export-dates label{font-weight:700}
 .export-list .week-preview-entry{overflow-wrap:anywhere}
 @media(max-width:400px){.export-dates{grid-template-columns:minmax(0,1fr)}}
+.note-conflict{margin:0;padding:.5rem .7rem;border:1px solid #d9b56a;border-radius:.5rem;background:#fff8e6;color:#4a3a10;font-size:.92rem}
