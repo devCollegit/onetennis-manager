@@ -85,6 +85,59 @@ class AttendanceExportTest(unittest.TestCase):
                          [("present", True), ("pending", False)])
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_group_correction_is_reflected_in_new_workbook_only(self):
+        self.start()
+        coach = self.login("coach-a")
+        owner = self.login("admin")
+        query = "?start=2026-12-14&end=2026-12-14"
+        xlsx = "/api/attendance-export.xlsx" + query
+        ns = {"m": NS}
+
+        def save(member, status, deducted):
+            code, state, _ = self.call("/api/attendance", cookie=coach, body={
+                "slotId": "s1", "memberId": member, "status": status, "deducted": deducted,
+            })
+            self.assertEqual(code, 200)
+            members = next(slot for slot in state["slots"] if slot["id"] == "s1")["members"]
+            return {m["id"]: (m["status"], m["deducted"], m["remaining"]) for m in members}
+
+        def workbook():
+            with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)) as client:
+                client.request("GET", xlsx, headers={"Cookie": owner})
+                response = client.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Content-Type"), MIME_TYPE)
+                return response.read()
+
+        def group_rows(book):
+            with ZipFile(BytesIO(book)) as archive:
+                sheet = ElementTree.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+            rows = sheet.findall("m:sheetData/m:row", ns)[1:3]
+            return {row[4].find(".//m:t", ns).text:
+                    (row[5].find(".//m:t", ns).text, int(row[6].find("m:v", ns).text))
+                    for row in rows}
+
+        save("m1", "present", True)
+        group = save("m2", "absent", False)
+        self.assertEqual(group["m1"], ("present", True, 3))
+        self.assertEqual(group["m2"], ("absent", False, 2))
+        original = workbook()
+
+        group = save("m1", "present", False)
+        self.assertEqual(group["m1"], ("present", False, 4))
+        self.assertEqual(group["m2"], ("absent", False, 2))
+        snapshot = self.db.read_bytes()
+        self.assertEqual(self.call(PATH + query, cookie=coach)[0], 403)
+        self.assertEqual(self.call(xlsx, cookie=coach)[0], 403)
+        status, preview, _ = self.call(PATH + query, cookie=owner)
+        self.assertEqual(status, 200)
+        self.assertEqual({r["memberName"]: (r["status"], r["deducted"]) for r in preview["rows"][:2]},
+                         {"가상회원 가람": ("present", False), "가상회원 나래": ("absent", False)})
+        corrected = workbook()
+        self.assertEqual(group_rows(original), {"가상회원 가람": ("출석", 1), "가상회원 나래": ("결석", 0)})
+        self.assertEqual(group_rows(corrected), {"가상회원 가람": ("출석", 0), "가상회원 나래": ("결석", 0)})
+        self.assertEqual(self.db.read_bytes(), snapshot)
+
     def test_bad_dates_maximum_and_empty_range(self):
         self.start()
         owner = self.login("admin")
