@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY server.py build_standalone.py ./
+COPY server.py attendance_xlsx.py ./
 COPY web ./web
 ENV PORT=8000
 # Synthetic-data trial. DB lives on the container's disk and resets on redeploy.
