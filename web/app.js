@@ -595,6 +595,11 @@ function clearAttendanceExport(reset=false){
  }
 }
 const canExportAttendance=()=>canManageStaff()&&view==="attendance-export";
+function checkExportAccess(response){
+ if(response.status===401){lockStaff("접속이 끝났습니다. 다시 로그인해 주세요.");return false;}
+ if(response.status===403){lockStaff("출결 내보내기 권한이 없습니다. 운영자 계정으로 다시 로그인해 주세요.");return false;}
+ return true;
+}
 function renderAttendanceExport(){
  const status=$("exportStatus"), rows=$("exportRows"), preview=$("exportPreview"), download=$("exportDownload");
  if(!status||!rows||!preview||!download)return;
@@ -635,14 +640,18 @@ $("exportForm")?.addEventListener("submit",async e=>{
  try{
   const range=attendanceRange();
   exportPhase="loading";exportStatus="출결 기록을 확인하는 중입니다.";renderAttendanceExport();
-  const result=await request("attendance-export-preview?"+range.query);
+  const res=await fetch("api/attendance-export-preview?"+range.query,{cache:"no-store"});
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  if(!checkExportAccess(res))return;
+  if(!res.ok)throw new Error("미리보기를 불러오지 못했습니다. 다시 시도해 주세요.");
+  const result=await res.json();
   if(epoch!==exportEpoch||!canExportAttendance())return;
   if(result?.start!==range.start||result?.end!==range.end||!Array.isArray(result.rows)||result.rowCount!==result.rows.length)
    throw new Error("미리보기 내용을 확인하지 못했습니다.");
   exportReport=result;exportStatus=range.start+" ~ "+range.end+" · "+result.rowCount+"행";
  }catch(err){
   if(epoch!==exportEpoch||!canExportAttendance())return;
-  exportStatus=err.message||"미리보기를 불러오지 못했습니다.";
+  exportStatus=exportPhase==="loading"?"미리보기를 불러오지 못했습니다. 다시 시도해 주세요.":err.message;
  }
  exportPhase="idle";renderAttendanceExport();
 });
@@ -655,7 +664,7 @@ $("exportDownload")?.addEventListener("click",async()=>{
   exportPhase="downloading";exportStatus="엑셀 파일을 준비하는 중입니다.";renderAttendanceExport();
   const res=await fetch("api/attendance-export.xlsx?"+range.query,{cache:"no-store"});
   if(epoch!==exportEpoch||!canExportAttendance())return;
-  if(res.status===401){lockStaff("접속이 끝났습니다. 다시 로그인해 주세요.");return;}
+  if(!checkExportAccess(res))return;
   if(!res.ok||res.headers.get("Content-Type")?.split(";")[0]!=="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
    throw new Error("엑셀 파일을 받지 못했습니다. 다시 시도해 주세요.");
   const blob=await res.blob();
@@ -665,9 +674,9 @@ $("exportDownload")?.addEventListener("click",async()=>{
   document.body.append(link);link.click();link.remove();
   window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
   exportStatus=range.start+" ~ "+range.end+" · 엑셀 다운로드를 시작했습니다.";
- }catch(err){
+ }catch{
   if(epoch!==exportEpoch||!canExportAttendance())return;
-  exportStatus=err.message||"엑셀을 내려받지 못했습니다.";
+  exportStatus="엑셀 파일을 받지 못했습니다. 다시 시도해 주세요.";
  }
  exportPhase="idle";renderAttendanceExport();
 });
