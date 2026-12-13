@@ -175,6 +175,7 @@ const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 let importPhase="idle", importData=null, importEpoch=0;
+let exportReport=null, exportStatus="", exportEpoch=0, exportPhase="idle";
 let renewalPhase="idle", renewalData=null, renewalEpoch=0, renewalDays=null, renewalUndoToken=null, renewalUndoOpen=false;
 let dueEpoch=0, duePhase="idle", dueData=null;
 let renewalHistoryEpoch=0, renewalHistoryPhase="idle", renewalHistoryEntries=[];
@@ -225,7 +226,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -586,11 +587,96 @@ $("renewalPreviewClear")?.addEventListener("click",()=>{
  if(!canManageStaff()||view!=="renewal-preview"||busy||renewalUndoOpen)return;
  closeRenewalPreview();renderRenewalPreview();$("renewalRequest")?.focus();
 });
+function clearAttendanceExport(reset=false){
+ ++exportEpoch;exportReport=null;exportStatus="";exportPhase="idle";
+ if(reset){
+  if($("exportStart"))$("exportStart").value=$("exportStart").defaultValue;
+  if($("exportEnd"))$("exportEnd").value=$("exportEnd").defaultValue;
+ }
+}
+const canExportAttendance=()=>canManageStaff()&&view==="attendance-export";
+function renderAttendanceExport(){
+ const status=$("exportStatus"), rows=$("exportRows"), preview=$("exportPreview"), download=$("exportDownload");
+ if(!status||!rows||!preview||!download)return;
+ const visible=canExportAttendance();
+ show("exportTab",canManageStaff());show("attendanceExport",visible);
+ const active=exportPhase==="loading"||exportPhase==="downloading";
+ preview.disabled=active;download.disabled=!visible||!exportReport||active;
+ status.textContent=visible?exportStatus:"";
+ rows.innerHTML=!visible||!exportReport?"":!exportReport.rows.length
+  ?'<p class="empty">선택한 기간에 등록된 레슨 기록이 없습니다.</p>'
+  :'<ol class="week-preview-list export-list">'+exportReport.rows.map(row=>
+    '<li class="week-preview-entry"><strong>'+esc(row.memberName)+'</strong><span>'+
+    esc(row.date+" "+row.time+" · "+row.court+" · "+(COACH[row.coach]||row.coach))+
+    '</span><span>'+esc((STATUS[row.status]||row.status)+" · "+(row.deducted?"1회 차감":"차감 없음"))+'</span></li>'
+   ).join("")+'</ol>';
+}
+function attendanceRange(){
+ const start=$("exportStart").value,end=$("exportEnd").value;
+ const iso=/^\d{4}-\d{2}-\d{2}$/;
+ const days=(Date.parse(end)-Date.parse(start))/86400000;
+ if(!iso.test(start)||!iso.test(end)||!Number.isInteger(days)||days<0||days>=31)
+  throw new Error("시작일부터 종료일까지 최대 31일을 선택해 주세요.");
+ return {start,end,query:new URLSearchParams({start,end}).toString()};
+}
+function changeExportRange(){
+ clearAttendanceExport();exportStatus="기간이 변경됐습니다. 미리보기를 다시 확인해 주세요.";
+ renderAttendanceExport();
+}
+for(const field of [$("exportStart"),$("exportEnd")]){
+ field?.addEventListener("input",changeExportRange);
+ field?.addEventListener("change",changeExportRange);
+}
+$("exportForm")?.addEventListener("submit",async e=>{
+ e.preventDefault();
+ if(!canExportAttendance()||exportPhase==="loading"||exportPhase==="downloading")return;
+ clearAttendanceExport();
+ const epoch=exportEpoch;
+ try{
+  const range=attendanceRange();
+  exportPhase="loading";exportStatus="출결 기록을 확인하는 중입니다.";renderAttendanceExport();
+  const result=await request("attendance-export-preview?"+range.query);
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  if(result?.start!==range.start||result?.end!==range.end||!Array.isArray(result.rows)||result.rowCount!==result.rows.length)
+   throw new Error("미리보기 내용을 확인하지 못했습니다.");
+  exportReport=result;exportStatus=range.start+" ~ "+range.end+" · "+result.rowCount+"행";
+ }catch(err){
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  exportStatus=err.message||"미리보기를 불러오지 못했습니다.";
+ }
+ exportPhase="idle";renderAttendanceExport();
+});
+$("exportDownload")?.addEventListener("click",async()=>{
+ if(!canExportAttendance()||!exportReport||exportPhase!=="idle")return;
+ const epoch=exportEpoch;
+ try{
+  const range=attendanceRange();
+  if(range.start!==exportReport.start||range.end!==exportReport.end){changeExportRange();return;}
+  exportPhase="downloading";exportStatus="엑셀 파일을 준비하는 중입니다.";renderAttendanceExport();
+  const res=await fetch("api/attendance-export.xlsx?"+range.query,{cache:"no-store"});
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  if(res.status===401){lockStaff("접속이 끝났습니다. 다시 로그인해 주세요.");return;}
+  if(!res.ok||res.headers.get("Content-Type")?.split(";")[0]!=="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+   throw new Error("엑셀 파일을 받지 못했습니다. 다시 시도해 주세요.");
+  const blob=await res.blob();
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  const url=URL.createObjectURL(blob), link=document.createElement("a");
+  link.href=url;link.download="onetennis-attendance_"+range.start+"_"+range.end+".xlsx";
+  document.body.append(link);link.click();link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
+  exportStatus=range.start+" ~ "+range.end+" · 엑셀 다운로드를 시작했습니다.";
+ }catch(err){
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  exportStatus=err.message||"엑셀을 내려받지 못했습니다.";
+ }
+ exportPhase="idle";renderAttendanceExport();
+});
 function switchView(v){
-  if((v==="staff-access"||v==="import-preview"||v==="renewal-preview")&&!canManageStaff())return;
+  if((v==="staff-access"||v==="import-preview"||v==="renewal-preview"||v==="attendance-export")&&!canManageStaff())return;
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   if(v!=="schedule")closeWeekPreview();
   if(v!=="import-preview")closeImportPreview();
+  if(v!=="attendance-export")clearAttendanceExport();
   if(v!=="renewal-preview"){closeRenewalPreview();clearRenewalHistory();}
   if(v!=="members")clearRenewalDue();
   view=v;
@@ -668,6 +754,7 @@ function render(){
  renderRenewalDue();
  renderStaffAccess();
  renderWeekPreview();
+ renderAttendanceExport();
  renderImportPreview();
  renderRenewalPreview();
  renderRenewalHistory();

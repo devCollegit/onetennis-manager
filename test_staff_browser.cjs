@@ -8,13 +8,25 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh renewalHistory renewalHistoryRows renewalHistoryStatus renewalHistoryRetry".split(" ");
+ const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea exportTab attendanceExport exportForm exportPreview exportDownload exportStatus exportRows exportStart exportEnd staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh renewalHistory renewalHistoryRows renewalHistoryStatus renewalHistoryRetry".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
+ ui.exportStart.value=ui.exportStart.defaultValue="2026-12-14";ui.exportEnd.value=ui.exportEnd.defaultValue="2026-12-18";
+ const downloads=[];
  const calls=[];let noteExpires=false, finishPreview, finishDue, denyRenewal=false, restored=false;
  const answer=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
  const fetch=async(url,opt)=>{
   calls.push([url,opt]);
+  if(url.startsWith("api/attendance-export-preview?")){
+   const params=new URLSearchParams(url.split("?")[1]);
+   const start=params.get("start"),end=params.get("end");
+   const rows=start==="2026-12-15"?[]:[{memberName:"<가상 가람>",date:start,time:"18:00",court:"1코트",coach:"coach-a",status:"present",deducted:true}];
+   return answer(200,{start,end,rowCount:rows.length,rows});
+  }
+  if(url.startsWith("api/attendance-export.xlsx?"))return {
+   ok:true,status:200,headers:{get:()=>"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+   blob:async()=>new Blob(["simulated workbook"])
+  };
   if(url==="api/session")return answer(cap,scope(seed(),initialRole));
   if(url==="api/login")return JSON.parse(opt.body).code==="TEST-ONLY"?answer(200,scope(seed(),JSON.parse(opt.body).role)):answer(401,{});
   if(url==="api/logout")return answer(204,null);
@@ -45,9 +57,10 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
   if(url.startsWith("api/state?role="))return answer(200,scope(seed(),url.split("=")[1]));
   assert.fail("unexpected request: "+url);
  };
- const document={documentElement:{dataset:{mode}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[]};
- vm.runInNewContext(app,{document,fetch,localStorage:{getItem:()=>null,setItem(){}},window:{confirm:()=>true}});
- return {ui,calls,finishPreview(){finishPreview();},finishDue(){finishDue();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;}};
+ const document={documentElement:{dataset:{mode}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[],body:{append(){}},createElement:()=>({click(){downloads.push(this.download);},remove(){}})};
+ vm.runInNewContext(app,{document,fetch,URLSearchParams,URL,localStorage:{getItem:()=>null,setItem(){}},
+  window:{confirm:()=>true,setTimeout(fn){fn();}}});
+ return {ui,calls,downloads,finishPreview(){finishPreview();},finishDue(){finishDue();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;}};
 }
 const submit={preventDefault(){}};
 (async()=>{
@@ -99,6 +112,26 @@ const submit={preventDefault(){}};
  assert.equal(legacy.ui.weekPreviewToggle.hidden,true);
  assert.equal(session.ui.weekPreviewToggle.hidden,true);
  assert.equal(owner.ui.weekPreviewToggle.hidden,false);
+ assert.equal(standalone.ui.exportTab.hidden,true);
+ assert.equal(legacy.ui.exportTab.hidden,true);
+ assert.equal(session.ui.exportTab.hidden,true);
+ assert.equal(owner.ui.exportTab.hidden,false);
+ staffView(owner.ui,"attendance-export");
+ assert.equal(owner.ui.exportDownload.disabled,true);
+ await owner.ui.exportForm.events.submit(submit);
+ assert.match(owner.ui.exportRows.innerHTML,/&lt;가상 가람&gt;.*1회 차감/);
+ assert.equal(owner.ui.exportDownload.disabled,false);
+ await owner.ui.exportDownload.events.click();
+ assert.deepEqual(owner.downloads,["onetennis-attendance_2026-12-14_2026-12-18.xlsx"]);
+ owner.ui.exportStart.value=owner.ui.exportEnd.value="2026-12-15";
+ owner.ui.exportStart.events.input();
+ assert.equal(owner.ui.exportDownload.disabled,true);
+ assert.equal(owner.ui.exportRows.innerHTML,"");
+ await owner.ui.exportForm.events.submit(submit);
+ assert.match(owner.ui.exportRows.innerHTML,/등록된 레슨 기록이 없습니다/);
+ staffView(owner.ui,"schedule");
+ assert.equal(owner.ui.attendanceExport.hidden,true);
+ assert.equal(owner.ui.exportRows.innerHTML,"");
  await owner.ui.weekPreviewToggle.events.click();
  assert.equal(owner.calls.at(-1)[0],"api/week-preview");
  assert.equal(owner.calls.at(-1)[1].method,undefined);

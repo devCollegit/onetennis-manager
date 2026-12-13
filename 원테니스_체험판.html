@@ -45,6 +45,18 @@ form#renewalPreviewForm{display:grid;gap:10px}
 #renewalHistory{margin:1rem 0;max-width:100%;overflow-wrap:anywhere}
 #renewalHistory h3{margin:0 0 .4rem}
 #renewalHistoryRows time{font-size:.84rem;color:#475645}
+
+/* Export shows a compact readable list instead of a wide spreadsheet on phones. */
+.tabs{flex-wrap:wrap}
+.export-panel{margin-bottom:12px}
+.export-panel form{gap:12px}
+.export-panel #exportHelp{margin:0}
+.export-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.export-dates div{display:grid;gap:.25rem;min-width:0}
+.export-dates input[type=date]{width:100%;min-width:0;min-height:44px}
+.export-dates label{font-weight:700}
+.export-list .week-preview-entry{overflow-wrap:anywhere}
+@media(max-width:400px){.export-dates{grid-template-columns:minmax(0,1fr)}}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
@@ -223,6 +235,7 @@ const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 let importPhase="idle", importData=null, importEpoch=0;
+let exportReport=null, exportStatus="", exportEpoch=0, exportPhase="idle";
 let renewalPhase="idle", renewalData=null, renewalEpoch=0, renewalDays=null, renewalUndoToken=null, renewalUndoOpen=false;
 let dueEpoch=0, duePhase="idle", dueData=null;
 let renewalHistoryEpoch=0, renewalHistoryPhase="idle", renewalHistoryEntries=[];
@@ -273,7 +286,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
@@ -634,11 +647,96 @@ $("renewalPreviewClear")?.addEventListener("click",()=>{
  if(!canManageStaff()||view!=="renewal-preview"||busy||renewalUndoOpen)return;
  closeRenewalPreview();renderRenewalPreview();$("renewalRequest")?.focus();
 });
+function clearAttendanceExport(reset=false){
+ ++exportEpoch;exportReport=null;exportStatus="";exportPhase="idle";
+ if(reset){
+  if($("exportStart"))$("exportStart").value=$("exportStart").defaultValue;
+  if($("exportEnd"))$("exportEnd").value=$("exportEnd").defaultValue;
+ }
+}
+const canExportAttendance=()=>canManageStaff()&&view==="attendance-export";
+function renderAttendanceExport(){
+ const status=$("exportStatus"), rows=$("exportRows"), preview=$("exportPreview"), download=$("exportDownload");
+ if(!status||!rows||!preview||!download)return;
+ const visible=canExportAttendance();
+ show("exportTab",canManageStaff());show("attendanceExport",visible);
+ const active=exportPhase==="loading"||exportPhase==="downloading";
+ preview.disabled=active;download.disabled=!visible||!exportReport||active;
+ status.textContent=visible?exportStatus:"";
+ rows.innerHTML=!visible||!exportReport?"":!exportReport.rows.length
+  ?'<p class="empty">선택한 기간에 등록된 레슨 기록이 없습니다.</p>'
+  :'<ol class="week-preview-list export-list">'+exportReport.rows.map(row=>
+    '<li class="week-preview-entry"><strong>'+esc(row.memberName)+'</strong><span>'+
+    esc(row.date+" "+row.time+" · "+row.court+" · "+(COACH[row.coach]||row.coach))+
+    '</span><span>'+esc((STATUS[row.status]||row.status)+" · "+(row.deducted?"1회 차감":"차감 없음"))+'</span></li>'
+   ).join("")+'</ol>';
+}
+function attendanceRange(){
+ const start=$("exportStart").value,end=$("exportEnd").value;
+ const iso=/^\d{4}-\d{2}-\d{2}$/;
+ const days=(Date.parse(end)-Date.parse(start))/86400000;
+ if(!iso.test(start)||!iso.test(end)||!Number.isInteger(days)||days<0||days>=31)
+  throw new Error("시작일부터 종료일까지 최대 31일을 선택해 주세요.");
+ return {start,end,query:new URLSearchParams({start,end}).toString()};
+}
+function changeExportRange(){
+ clearAttendanceExport();exportStatus="기간이 변경됐습니다. 미리보기를 다시 확인해 주세요.";
+ renderAttendanceExport();
+}
+for(const field of [$("exportStart"),$("exportEnd")]){
+ field?.addEventListener("input",changeExportRange);
+ field?.addEventListener("change",changeExportRange);
+}
+$("exportForm")?.addEventListener("submit",async e=>{
+ e.preventDefault();
+ if(!canExportAttendance()||exportPhase==="loading"||exportPhase==="downloading")return;
+ clearAttendanceExport();
+ const epoch=exportEpoch;
+ try{
+  const range=attendanceRange();
+  exportPhase="loading";exportStatus="출결 기록을 확인하는 중입니다.";renderAttendanceExport();
+  const result=await request("attendance-export-preview?"+range.query);
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  if(result?.start!==range.start||result?.end!==range.end||!Array.isArray(result.rows)||result.rowCount!==result.rows.length)
+   throw new Error("미리보기 내용을 확인하지 못했습니다.");
+  exportReport=result;exportStatus=range.start+" ~ "+range.end+" · "+result.rowCount+"행";
+ }catch(err){
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  exportStatus=err.message||"미리보기를 불러오지 못했습니다.";
+ }
+ exportPhase="idle";renderAttendanceExport();
+});
+$("exportDownload")?.addEventListener("click",async()=>{
+ if(!canExportAttendance()||!exportReport||exportPhase!=="idle")return;
+ const epoch=exportEpoch;
+ try{
+  const range=attendanceRange();
+  if(range.start!==exportReport.start||range.end!==exportReport.end){changeExportRange();return;}
+  exportPhase="downloading";exportStatus="엑셀 파일을 준비하는 중입니다.";renderAttendanceExport();
+  const res=await fetch("api/attendance-export.xlsx?"+range.query,{cache:"no-store"});
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  if(res.status===401){lockStaff("접속이 끝났습니다. 다시 로그인해 주세요.");return;}
+  if(!res.ok||res.headers.get("Content-Type")?.split(";")[0]!=="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+   throw new Error("엑셀 파일을 받지 못했습니다. 다시 시도해 주세요.");
+  const blob=await res.blob();
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  const url=URL.createObjectURL(blob), link=document.createElement("a");
+  link.href=url;link.download="onetennis-attendance_"+range.start+"_"+range.end+".xlsx";
+  document.body.append(link);link.click();link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
+  exportStatus=range.start+" ~ "+range.end+" · 엑셀 다운로드를 시작했습니다.";
+ }catch(err){
+  if(epoch!==exportEpoch||!canExportAttendance())return;
+  exportStatus=err.message||"엑셀을 내려받지 못했습니다.";
+ }
+ exportPhase="idle";renderAttendanceExport();
+});
 function switchView(v){
-  if((v==="staff-access"||v==="import-preview"||v==="renewal-preview")&&!canManageStaff())return;
+  if((v==="staff-access"||v==="import-preview"||v==="renewal-preview"||v==="attendance-export")&&!canManageStaff())return;
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   if(v!=="schedule")closeWeekPreview();
   if(v!=="import-preview")closeImportPreview();
+  if(v!=="attendance-export")clearAttendanceExport();
   if(v!=="renewal-preview"){closeRenewalPreview();clearRenewalHistory();}
   if(v!=="members")clearRenewalDue();
   view=v;
@@ -716,6 +814,7 @@ function render(){
  renderRenewalDue();
  renderStaffAccess();
  renderWeekPreview();
+ renderAttendanceExport();
  renderImportPreview();
  renderRenewalPreview();
  renderRenewalHistory();
@@ -850,7 +949,7 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <button type="submit" class="save">로그인</button>
 </form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>
 </section><div id="workArea" hidden>
-<nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button><button id="importPreviewTab" type="button" data-view="import-preview" aria-pressed="false" hidden>이관 미리보기</button><button id="renewalPreviewTab" type="button" data-view="renewal-preview" aria-pressed="false" hidden>표시 설정</button></nav>
+<nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button><button id="importPreviewTab" type="button" data-view="import-preview" aria-pressed="false" hidden>이관 미리보기</button><button id="exportTab" type="button" data-view="attendance-export" aria-pressed="false" hidden>출결 내보내기</button><button id="renewalPreviewTab" type="button" data-view="renewal-preview" aria-pressed="false" hidden>표시 설정</button></nav>
 
 <section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 등록된 시범 수업</p></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div>
 <div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
@@ -876,6 +975,17 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <div class="rowhead"><div><h2 id="importPreviewHeading">가상 CSV 이관 미리보기</h2><p>내장된 가상 회원 예제만 검사합니다. 파일 업로드나 실제 이관은 하지 않습니다.</p></div></div>
 <div class="member-actions"><button id="importPreviewRun" type="button" class="save">가상 CSV 검사</button><button id="importPreviewClear" type="button" class="secondary" hidden>검사 취소</button></div>
 <p id="importPreviewStatus" class="notice import-status" role="status"></p><div id="importPreviewRows"></div>
+</section>
+<section id="attendanceExport" hidden aria-labelledby="exportHeading">
+<div class="rowhead"><div><h2 id="exportHeading">출결 내보내기</h2><p>레슨일 기준으로 저장된 출결과 차감 여부만 엑셀로 받습니다. 결제·메모·잔여 횟수는 제외합니다.</p></div></div>
+<div class="staff-panel export-panel">
+<form id="exportForm" aria-describedby="exportHelp">
+<p id="exportHelp">최대 31일. 시작일과 종료일을 모두 포함합니다.</p>
+<div class="export-dates"><div><label for="exportStart">시작일</label><input id="exportStart" type="date" value="2026-12-14" required></div><div><label for="exportEnd">종료일</label><input id="exportEnd" type="date" value="2026-12-18" required></div></div>
+<div class="member-actions"><button id="exportPreview" type="submit" class="save">미리보기</button><button id="exportDownload" type="button" class="secondary" disabled>엑셀 다운로드</button></div>
+</form></div>
+<p id="exportStatus" class="notice" role="status" aria-live="polite"></p>
+<div id="exportRows"></div>
 </section>
 <section id="renewalPreview" hidden aria-labelledby="renewalPreviewHeading">
 <div class="rowhead"><div><h2 id="renewalPreviewHeading">재등록 예정 표시 설정</h2><p>지정된 문장으로 비교한 뒤, 승인하면 이 로컬 체험판의 표시 범위만 바뀝니다. AI 전송이나 문자 발송은 하지 않습니다.</p></div></div>

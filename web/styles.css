@@ -44,3 +44,15 @@ form#renewalPreviewForm{display:grid;gap:10px}
 #renewalHistory{margin:1rem 0;max-width:100%;overflow-wrap:anywhere}
 #renewalHistory h3{margin:0 0 .4rem}
 #renewalHistoryRows time{font-size:.84rem;color:#475645}
+
+/* Export shows a compact readable list instead of a wide spreadsheet on phones. */
+.tabs{flex-wrap:wrap}
+.export-panel{margin-bottom:12px}
+.export-panel form{gap:12px}
+.export-panel #exportHelp{margin:0}
+.export-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.export-dates div{display:grid;gap:.25rem;min-width:0}
+.export-dates input[type=date]{width:100%;min-width:0;min-height:44px}
+.export-dates label{font-weight:700}
+.export-list .week-preview-entry{overflow-wrap:anywhere}
+@media(max-width:400px){.export-dates{grid-template-columns:minmax(0,1fr)}}

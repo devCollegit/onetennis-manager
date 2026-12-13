@@ -323,10 +323,38 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(requests.filter(([,pathname])=>pathname==='/api/renewal-history').every(([method])=>method==='GET'));
     await noHorizontalOverflow(admin,width,'owner renewal history');
     assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting'],['POST','/api/renewal-undo']]);
+    await admin.getByRole('button',{name:'출결 내보내기',exact:true}).tap();
+    const exportPanel=admin.locator('#attendanceExport');
+    const preview=exportPanel.getByRole('button',{name:'미리보기',exact:true});
+    const download=exportPanel.getByRole('button',{name:'엑셀 다운로드',exact:true});
+    assert.ok(await download.isDisabled());
+    await preview.tap();
+    await exportPanel.getByText('2026-12-14 ~ 2026-12-18 · 7행',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await exportPanel.locator('#exportRows li').count(),7);
+    await noHorizontalOverflow(admin,width,'export preview');
+    const downloaded=admin.waitForEvent('download');
+    await download.tap();
+    const file=await downloaded;
+    assert.equal(file.suggestedFilename(),'onetennis-attendance_2026-12-14_2026-12-18.xlsx');
+    assert.equal((await fs.readFile(await file.path())).subarray(0,4).toString('hex'),'504b0304');
+    await exportPanel.getByLabel('시작일').fill('2026-12-15');
+    await exportPanel.getByLabel('종료일').fill('2026-12-15');
+    assert.ok(await download.isDisabled());
+    assert.equal(await exportPanel.locator('#exportRows li').count(),0);
+    await preview.tap();
+    await exportPanel.getByText('2026-12-15 ~ 2026-12-15 · 0행',{exact:true}).waitFor({state:'visible'});
+    await noHorizontalOverflow(admin,width,'export empty preview');
+    assert.deepEqual(requests.filter(([,p])=>p.includes('/api/attendance-export')),[
+      ['GET','/api/attendance-export-preview'],['GET','/api/attendance-export.xlsx'],['GET','/api/attendance-export-preview']
+    ]);
+    await scheduleTab.tap();
+    assert.ok(await exportPanel.isHidden());
+    assert.equal(await exportPanel.locator('#exportRows li').count(),0);
     const coach = await login('coach-a',server.coachCode);
     assert.ok(await coach.locator('#weekPreviewToggle').isHidden());
     assert.ok(await coach.locator('#weekPreview').isHidden());
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
+    assert.ok(await coach.locator('#exportTab').isHidden());
     assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
     const coachDueRequests=[];
     coach.on('request',r=>{const requestPath=new URL(r.url()).pathname;if(['/api/renewal-due','/api/renewal-history'].includes(requestPath))coachDueRequests.push(requestPath);});
@@ -335,7 +363,7 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await coach.locator('#renewalDue').isHidden());
     assert.ok(await coach.locator('#renewalHistory').isHidden());
     assert.deepEqual(coachDueRequests,[]);
-    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3, newest-first history only for owner, no overflow.`);
+    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3, newest-first history only for owner; owner-only export preview, actual XLSX download and stale-date reset; no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
   }
