@@ -17,6 +17,8 @@ from pathlib import Path
 from threading import RLock
 from urllib.parse import parse_qs, urlsplit
 
+from attendance_xlsx import MIME_TYPE as XLSX_MIME, make_attendance_workbook
+
 
 BASE = Path(__file__).resolve().parent
 ROLES = {"admin", "coach-a", "coach-b"}
@@ -650,11 +652,13 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
     }
 
     class Handler(BaseHTTPRequestHandler):
-        def send_body(self, status, mime, body, cookie=None):
+        def send_body(self, status, mime, body, cookie=None, *, filename=None):
             self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if filename is not None:
+                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("X-Content-Type-Options", "nosniff")
             if cookie is not None:
                 self.send_header("Set-Cookie", cookie)
@@ -762,10 +766,17 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     staff_demo.logout(self.session_token())
                     self.json_reply(200, {"ok": True}, self.session_cookie(""))
                     return
-                if staff_demo is not None and method == "GET" and parsed.path == "/api/attendance-export-preview":
+                if staff_demo is not None and method == "GET" and parsed.path in {
+                    "/api/attendance-export-preview", "/api/attendance-export.xlsx",
+                }:
                     if self.get_role(parsed.query) != "admin":
-                        raise ApiError(403, "운영자만 출결 내보내기를 미리 볼 수 있습니다.")
-                    self.json_reply(200, attendance_export_preview(db, parsed.query))
+                        raise ApiError(403, "운영자만 출결 내보내기를 사용할 수 있습니다.")
+                    report = attendance_export_preview(db, parsed.query)
+                    if parsed.path.endswith(".xlsx"):
+                        filename = f"onetennis-attendance_{report['start']}_{report['end']}.xlsx"
+                        self.send_body(200, XLSX_MIME, make_attendance_workbook(report["rows"]), filename=filename)
+                    else:
+                        self.json_reply(200, report)
                     return
                 if staff_demo is not None and method == "GET" and parsed.path == "/api/week-preview":
                     if self.get_role(parsed.query) != "admin":
