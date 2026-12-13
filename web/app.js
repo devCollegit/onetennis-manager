@@ -350,7 +350,7 @@ function renderStaffAccess(){
    return '<li><div><strong>'+esc(change)+'</strong></div><small>'+esc(COACH[e.actorRole]||"운영자")+' · '+esc(staffWhen(e.at))+(diff?" · "+esc(diff):"")+'</small></li>';
   }).join("")+'</ol>';
  issued.hidden=!staffIssued;
- issued.innerHTML=staffIssued?'<div><strong>'+esc(coachLabel(staffIssued.role))+' 일회용 코드</strong><p><code class="staff-code">'+esc(staffIssued.code)+'</code></p><small>'+esc(staffWhen(staffIssued.expiresAt))+'까지 · 화면을 벗어나면 다시 표시되지 않습니다.</small></div><button type="button" class="secondary" data-access-action="hide-code">코드 가리기</button>':"";
+ issued.innerHTML=staffIssued?'<div><strong>'+esc(coachLabel(staffIssued.role))+(staffIssued.expiresAt?' 일회용 코드':' 로컬 시범용 고정 코드')+'</strong><p><code class="staff-code">'+esc(staffIssued.code)+'</code></p><small>'+(staffIssued.expiresAt?esc(staffWhen(staffIssued.expiresAt))+'까지 · 화면을 벗어나면 다시 표시되지 않습니다.':'만료 없음 · 로그인 화면에 자동 입력됩니다. 실제 직원 계정이 아닙니다.')+'</small></div><button type="button" class="secondary" data-access-action="hide-code">코드 가리기</button>':"";
 }
 async function changeStaffAccess(action="reload",coach){
  if(!canManageStaff()||view!=="staff-access"||busy||staffChecking)return;

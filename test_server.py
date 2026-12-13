@@ -342,3 +342,16 @@ class QuickCodesTests(unittest.TestCase):
         clock[0] += 11 * 60
         with self.assertRaises(ApiError):
             demo.login({"role": "coach-a", "code": code})
+
+    def test_quick_invite_and_revoke_keep_fixed_codes(self):
+        demo = StaffDemo(quick_codes=True)
+        reply = demo.staff_mutation("invite", {"role": "coach-a"})
+        self.assertEqual(reply["invitation"]["code"], "coach-a-demo")
+        self.assertIsNone(reply["invitation"]["expiresAt"])
+        _, token = demo.login({"role": "coach-a", "code": "coach-a-demo"})
+        demo.staff_mutation("revoke", {"role": "coach-a"})
+        with self.assertRaises(ApiError):
+            demo.role_for(token)
+        self.assertEqual(demo.published_codes()["codes"]["coach-a"], "coach-a-demo")
+        role, _ = demo.login({"role": "coach-a", "code": "coach-a-demo"})
+        self.assertEqual(role, "coach-a")

@@ -631,12 +631,21 @@ class StaffDemo:
         with self.lock:
             before = next(c["status"] for c in self.access_state()["coaches"] if c["role"] == role)
             if action == "invite":
+                if self.quick_codes:
+                    # Fixed rehearsal code stays fixed: invite only (re)publishes it, no expiry.
+                    code = self.codes[role] = self.QUICK_CODES[role]
+                    self.invites.pop(role, None)
+                    self.record("invite", role=role, beforeStatus=before, afterStatus="invited")
+                    return {**self.access_state(), "invitation": {"role": role, "code": code, "expiresAt": None}}
                 code = self.codes[role] = secrets.token_urlsafe(24)
                 self.invites[role] = self.expiry()
                 self.record("invite", role=role, beforeStatus=before, afterStatus="invited")
                 return {**self.access_state(),
                         "invitation": {"role": role, "code": code, "expiresAt": self.invites[role][1]}}
-            self.codes.pop(role, None)
+            if self.quick_codes:
+                self.codes[role] = self.QUICK_CODES[role]
+            else:
+                self.codes.pop(role, None)
             self.invites.pop(role, None)
             self.invalidate_sessions(role)
             if before != "inactive":
