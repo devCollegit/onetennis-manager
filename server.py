@@ -484,8 +484,14 @@ def save_member_assignment(db, role, data, *, include_assignment=False, on_reass
 class StaffDemo:
     """Process-local synthetic codes and sessions; never use for actual staff accounts."""
 
-    def __init__(self, *, lifetime=SESSION_SECONDS, clock=time.monotonic):
-        self.codes = {role: secrets.token_urlsafe(24) for role in sorted(ROLES)}
+    QUICK_CODES = {"admin": "admin-demo", "coach-a": "coach-a-demo", "coach-b": "coach-b-demo"}
+
+    def __init__(self, *, lifetime=SESSION_SECONDS, clock=time.monotonic, quick_codes=False):
+        # quick_codes: local rehearsal convenience only. Codes are fixed, reusable and
+        # published to the sign-in screen so the operator can click through roles quickly.
+        self.quick_codes = quick_codes
+        self.codes = (dict(self.QUICK_CODES) if quick_codes
+                      else {role: secrets.token_urlsafe(24) for role in sorted(ROLES)})
         self.sessions = {}
         self.lifetime = lifetime
         self.clock = clock
@@ -497,8 +503,10 @@ class StaffDemo:
         self.renewal_previews = {}
         self.renewal_undo = None
         self.renewal_history = []
-        for role in COACH_ROLES:
-            self.invites[role] = self.expiry()
+        # Fixed rehearsal codes never expire on their own; only an explicit operator invite/revoke changes them.
+        if not quick_codes:
+            for role in COACH_ROLES:
+                self.invites[role] = self.expiry()
 
     def expiry(self):
         at = datetime.now(timezone.utc) + timedelta(seconds=INVITE_SECONDS)
@@ -651,12 +659,19 @@ class StaffDemo:
                 expected = None
             if not expected or not secrets.compare_digest(expected.encode("ascii"), code.encode("utf-8", errors="replace")):
                 raise ApiError(401, "데모 접속 코드가 올바르지 않거나 이미 사용되었습니다.")
-            del self.codes[role]
+            if not self.quick_codes:
+                del self.codes[role]
             self.invites.pop(role, None)
             self.invalidate_sessions(role)
             token = secrets.token_urlsafe(32)
             self.sessions[token] = (role, self.clock() + self.lifetime)
             return role, token
+
+    def published_codes(self):
+        if not self.quick_codes:
+            raise ApiError(404, "체험 코드 자동 입력이 꺼져 있습니다.")
+        with self.lock:
+            return {"codes": dict(self.codes)}
 
     def role_for(self, token):
         with self.lock:
@@ -754,13 +769,13 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                 self.log_message("Staff demo request -> %s", code)
 
         def process_request_method(self, method):
+            parsed = urlsplit(self.path)
             try:
                 if self.headers.get("Host") not in {
                     f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}",
                     "127.0.0.1", "localhost",
                 }:
                     raise ApiError(400, "로컬 데모 주소로 접속해 주세요.")
-                parsed = urlsplit(self.path)
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
                 staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite",
                                               "/api/staff-revoke", "/api/renewal-setting", "/api/renewal-undo"}
@@ -880,7 +895,11 @@ def make_handler(db, web_dir=None, *, staff_demo=None):
                     raise ApiError(404, "페이지 또는 API를 찾을 수 없습니다.")
                 self.json_reply(200, reply)
             except ApiError as error:
-                self.json_reply(error.status, {"error": str(error)})
+                body = {"error": str(error)}
+                if (error.status == 401 and staff_demo is not None and staff_demo.quick_codes
+                        and method == "GET" and parsed.path == "/api/session"):
+                    body["quickCodes"] = staff_demo.published_codes()["codes"]
+                self.json_reply(error.status, body)
             except sqlite3.Error as error:
                 self.log_error("Database failure: %s", type(error).__name__)
                 self.json_reply(503, {"error": "데이터를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."})
@@ -902,13 +921,18 @@ def main():
     parser.add_argument("--db", type=Path, default=BASE / "instance" / "demo.sqlite3")
     parser.add_argument("--staff-demo", action="store_true",
                         help="Enable a loopback-only staff sign-in rehearsal with synthetic data.")
+    parser.add_argument("--quick-codes", action="store_true",
+                        help="With --staff-demo: fixed, reusable codes that the sign-in screen fills in automatically (local rehearsal only).")
     args = parser.parse_args()
+    if args.quick_codes and not args.staff_demo:
+        parser.error("--quick-codes requires --staff-demo")
     initialize(args.db)
-    staff_demo = StaffDemo() if args.staff_demo else None
+    staff_demo = StaffDemo(quick_codes=args.quick_codes) if args.staff_demo else None
     with ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.db, staff_demo=staff_demo)) as server:
         print(f"원테니스 로컬 데모: http://127.0.0.1:{server.server_port}", flush=True)
         if staff_demo is not None:
-            print("가상 로그인용 1회 접속 코드 (실제 직원 계정이 아닙니다):", flush=True)
+            print("가상 로그인용 " + ("고정 접속 코드 (자동 입력, 재사용 가능)" if args.quick_codes else "1회 접속 코드")
+                  + " (실제 직원 계정이 아닙니다):", flush=True)
             for role, code in staff_demo.codes.items():
                 print(f"  {role}: {code}", flush=True)
         try:

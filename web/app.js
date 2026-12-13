@@ -2,6 +2,21 @@
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
 const COACH={"coach-a":"코치 A","coach-b":"코치 B",admin:"운영자"};
 const DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
+function dateParts(iso){const [year,month,day]=iso.split("-").map(Number);return {year,month,day};}
+function fullDate(iso,label){const {year,month,day}=dateParts(iso);return year+"년 "+month+"월 "+day+"일 "+label+"요일";}
+function dateRange(first,last){
+ const a=dateParts(first),b=dateParts(last);
+ const prefix=a.year+"년 "+a.month+"월 ";
+ if(a.year===b.year&&a.month===b.month) return prefix+a.day+"~"+b.day+"일";
+ const tail=(a.year!==b.year?b.year+"년 ":"")+b.month+"월 "+b.day+"일";
+ return prefix+a.day+"일 ~ "+tail;
+}
+function endTime(time,duration){
+ const [h,m]=time.split(":").map(Number);
+ const end=h*60+m+duration;
+ return [Math.floor(end/60),end%60].map(n=>String(n).padStart(2,"0")).join(":");
+}
+function daySlots(slots,date){return slots.filter(s=>s.date===date).slice().sort((a,b)=>a.time.localeCompare(b.time)||a.court.localeCompare(b.court));}
 const KEY="one-tennis-demo-v1";
 function seed(){ return {
   "members": [
@@ -167,7 +182,7 @@ function applyMemberNote(data,role,{memberId,lessonNote,expected}){
   member.lessonNote=normalizeLessonNote(lessonNote);
   return scope(data,role);
 }
-if(typeof module!=="undefined"&&module.exports){module.exports={seed,scope,applyAttendance,applyMemberNote,normalizeLessonNote};}
+if(typeof module!=="undefined"&&module.exports){module.exports={seed,scope,applyAttendance,applyMemberNote,normalizeLessonNote,endTime,daySlots,fullDate,dateRange};}
 if(typeof document!=="undefined"){
 const browserMode=document.documentElement.dataset.mode==="browser";
 const $=id=>document.getElementById(id);
@@ -175,6 +190,7 @@ const role=$("role");
 const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
+let calendarMode=typeof window!=="undefined"&&typeof window.matchMedia==="function"&&window.matchMedia("(min-width: 850px)").matches?"week":"day";
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
@@ -238,6 +254,7 @@ function lockStaff(message="",canSignIn=true){
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
  if($("staffCode"))$("staffCode").value="";
+ if(typeof fillQuickCode==="function")fillQuickCode();
  render();clear();
  if(message)stateError(new Error(message));
 }
@@ -259,13 +276,25 @@ async function checkStaff(){
    if($("demoNote"))$("demoNote").textContent="가상 데이터 전용. 역할 선택은 로그인이 아닙니다. 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.";
    $("modeLabel").textContent="SQLite 가상 데이터에 저장합니다. 역할 선택은 실제 로그인 기능이 아닙니다.";
    await refresh();
-  }else if(res.status===401)lockStaff();
+  }else if(res.status===401){
+   let body=null;try{body=await res.json();}catch{}
+   quickCodes=body&&body.quickCodes&&typeof body.quickCodes==="object"?body.quickCodes:null;
+   lockStaff();
+  }
   else if(res.ok)acceptStaff(await res.json());
   else lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);
  }catch{lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);}
  finally{staffChecking=false;}
 }
+let quickCodes=null;
+function fillQuickCode(){
+ const code=$("staffCode"), loginRole=$("staffRole");
+ if(!quickCodes||!code||!loginRole)return;
+ code.value=quickCodes[loginRole.value]??"";
+ if($("staffQuickHint"))$("staffQuickHint").hidden=!code.value;
+}
 if(staffFeature){
+ $("staffRole")?.addEventListener("change",fillQuickCode);
  staffSignIn.addEventListener("submit",async e=>{
   e.preventDefault();if(busy||staffChecking)return;clear();
   const code=$("staffCode"), loginRole=$("staffRole");
@@ -279,7 +308,7 @@ if(staffFeature){
    if(!res.ok)throw new Error(res.status===429?"시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.":"체험 계정이나 코드가 맞지 않거나 로그인할 수 없습니다.");
    acceptStaff(await res.json());
   }catch(err){stateError(err);}
-  finally{busy=false;for(const control of Array.from(staffSignIn.elements??[]))control.disabled=false;}
+  finally{busy=false;for(const control of Array.from(staffSignIn.elements??[]))control.disabled=false;fillQuickCode();}
  });
  $("staffSignOut")?.addEventListener("click",async()=>{
   if(busy||staffChecking||!state)return;
@@ -766,11 +795,33 @@ function renderMembers(){
  }).join("");
 }
 function render(){
- const active=(state?.slots??[]).filter(x=>x.date===date);
- $("dates").innerHTML=DAYS.map(d=>'<button type="button" data-date="'+d.date+'" aria-pressed="'+(date===d.date)+'">'+Number(d.date.slice(-2))+'일 '+d.label+'</button>').join("");
+ const slots=state?.slots??[];
+ const active=daySlots(slots,date);
+ const selectedDay=DAYS.find(d=>d.date===date)??DAYS[0];
+ const week=calendarMode==="week";
+ const range=dateRange(DAYS[0].date,DAYS.at(-1).date);
+ const heading=week?range:fullDate(date,selectedDay.label);
+ const context=$("calendarDate");
+ if(context&&context.textContent!==heading)context.textContent=heading;
+ if($("sampleRange"))$("sampleRange").textContent=week?"시범 운영 기간 · 월~금":"시범 주간: "+range;
+ if($("weekBoard"))$("weekBoard").hidden=!week;
+ if($("dayBoard"))$("dayBoard").hidden=week;
+ if($("calendarMode"))for(const b of $("calendarMode").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.modeView===calendarMode));
+ if($("weekBoard"))$("weekBoard").innerHTML=!state?'<p class="empty">시간표를 불러오는 중입니다.</p>':DAYS.map(d=>{
+  const lessons=daySlots(slots,d.date);
+  return '<section class="week-day"><h3><span>'+d.label+'</span> '+dateParts(d.date).day+'일 <small>'+lessons.length+'건</small></h3>'+
+   (lessons.length?lessons.map(s=>{
+    const pending=s.members.filter(m=>m.status==="pending").length;
+    return '<button type="button" class="week-lesson" data-slot-open="'+esc(s.id)+'" data-date="'+d.date+'"><strong>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+'</strong><span>'+esc(s.title)+'</span><small>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</small><small>회원 '+s.members.length+'명 · '+(pending?'미기록 '+pending+'명':'출결 완료')+'</small></button>';
+   }).join(""):'<p class="week-empty">수업 없음</p>')+'</section>';
+ }).join("");
+ $("dates").innerHTML=DAYS.map(d=>{
+  const count=daySlots(slots,d.date).length;
+  return '<button type="button" data-date="'+d.date+'" aria-pressed="'+(date===d.date)+'" aria-label="'+fullDate(d.date,d.label)+' · '+(count?'레슨 '+count+'건':'레슨 없음')+'"><span>'+d.label+'</span><strong>'+dateParts(d.date).day+'일</strong><small>'+(count?count+'건':'없음')+'</small></button>';
+ }).join("");
  const stats=active.flatMap(s=>s.members);
  $("metrics").innerHTML=[["수업",active.length],["미기록",stats.filter(m=>m.status==="pending").length],["차감 처리",stats.filter(m=>m.deducted).length]].map(([a,b])=>'<div class="metric">'+a+'<strong>'+b+'건</strong></div>').join("");
- $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot"><div class="slot-head"><div><h3>'+esc(s.time)+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
+ $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot" id="lesson-'+esc(s.id)+'" tabindex="-1"><div class="slot-head"><div><h3>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
    const draft=drafts.get(rowKey(s.id,m.id)), edit=draft??m;
    return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite" aria-atomic="true">'+esc(draftNote(m,draft))+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
@@ -798,7 +849,7 @@ function render(){
 async function refresh(){
  const rev=++revision;clear();state=null;render();
  try{const data=await request("state");if(rev!==revision)return;state=data;render();}
- catch(e){if(rev===revision){$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
+ catch(e){if(rev===revision){if($("weekBoard"))$("weekBoard").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
 }
 role.addEventListener("change",()=>{
  if(staffMode||busy||memberEdit){
@@ -884,7 +935,18 @@ if(memberList){
  });
 }
 document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-view]");if(b)switchView(b.dataset.view);});
-$("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]").focus();}});
+$("calendarMode")?.addEventListener("click",e=>{
+ const button=e.target.closest("[data-mode-view]");
+ if(!button||busy)return;
+ calendarMode=button.dataset.modeView;clear();render();
+});
+$("weekBoard")?.addEventListener("click",e=>{
+ const button=e.target.closest("[data-slot-open]");
+ if(!button||busy)return;
+ date=button.dataset.date;calendarMode="day";clear();render();
+ $("lesson-"+button.dataset.slotOpen)?.focus();
+});
+$("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]")?.focus();}});
 $("slots").addEventListener("change",e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;
  const data=readRow(form), before=storedRow(data);

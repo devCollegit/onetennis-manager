@@ -9,7 +9,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from server import ApiError, SCHEMA, connect, get_state, initialize, make_handler, save_attendance, save_member_note
+from server import ApiError, SCHEMA, StaffDemo, connect, get_state, initialize, make_handler, save_attendance, save_member_note
 
 
 def request_payload(slot="s1", member="m1", status="present", deducted=False):
@@ -298,3 +298,47 @@ class DemoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QuickCodesTests(unittest.TestCase):
+    def test_default_demo_hides_codes_and_keeps_single_use(self):
+        demo = StaffDemo()
+        with self.assertRaises(ApiError) as ctx:
+            demo.published_codes()
+        self.assertEqual(ctx.exception.status, 404)
+        code = demo.codes["admin"]
+        demo.login({"role": "admin", "code": code})
+        with self.assertRaises(ApiError):
+            demo.login({"role": "admin", "code": code})
+
+    def test_quick_codes_are_published_and_reusable(self):
+        demo = StaffDemo(quick_codes=True)
+        published = demo.published_codes()["codes"]
+        self.assertEqual(published, {"admin": "admin-demo", "coach-a": "coach-a-demo", "coach-b": "coach-b-demo"})
+        role, first = demo.login({"role": "admin", "code": published["admin"]})
+        self.assertEqual(role, "admin")
+        role, second = demo.login({"role": "admin", "code": published["admin"]})
+        self.assertEqual(role, "admin")
+        with self.assertRaises(ApiError, msg="a new sign-in still replaces the older session"):
+            demo.role_for(first)
+        self.assertEqual(demo.role_for(second), "admin")
+        with self.assertRaises(ApiError):
+            demo.login({"role": "coach-a", "code": "wrong"})
+
+    def test_quick_coach_codes_do_not_expire(self):
+        clock = [0.0]
+        demo = StaffDemo(quick_codes=True, clock=lambda: clock[0])
+        clock[0] += 60 * 60
+        for coach in ("coach-a", "coach-b"):
+            role, _ = demo.login({"role": coach, "code": demo.published_codes()["codes"][coach]})
+            self.assertEqual(role, coach)
+        statuses = {c["role"]: c["status"] for c in demo.access_state()["coaches"]}
+        self.assertEqual(statuses, {"coach-a": "active", "coach-b": "active"})
+
+    def test_default_coach_codes_still_expire(self):
+        clock = [0.0]
+        demo = StaffDemo(clock=lambda: clock[0])
+        code = demo.codes["coach-a"]
+        clock[0] += 11 * 60
+        with self.assertRaises(ApiError):
+            demo.login({"role": "coach-a", "code": code})

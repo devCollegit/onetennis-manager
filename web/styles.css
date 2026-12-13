@@ -57,3 +57,102 @@ form#renewalPreviewForm{display:grid;gap:10px}
 .export-list .week-preview-entry{overflow-wrap:anywhere}
 @media(max-width:400px){.export-dates{grid-template-columns:minmax(0,1fr)}}
 .note-conflict{margin:0;padding:.5rem .7rem;border:1px solid #d9b56a;border-radius:.5rem;background:#fff8e6;color:#4a3a10;font-size:.92rem}
+
+/* ===== OneTennis Club Desk design layer (ported from reference site v5, 9b02981). Overrides the base palette above. ===== */
+/* OneTennis Club Desk. Keep the court artwork separate from the work surface. */
+:root{--ink:#171d28;--muted:#475162;--line:#d5dbe9;--green:#2538a7;--soft:#edf0ff;--paper:#f5f6fa;--acid:#dfff68}
+.shell{width:min(calc(100% - 56px),1120px)}
+.top{background:#161c2c;border-bottom:0;color:#f8fafc}
+.head{min-height:74px}
+.brand{gap:.75rem}.brand strong{font-size:1.15rem;font-weight:900;letter-spacing:-.065em;line-height:1.14;color:#fff}.brand strong span{color:#dfff68}
+.brand small{font-size:.78rem;color:#dce2f3;letter-spacing:0;font-weight:650;margin-top:.22rem}
+.mark{width:42px;height:42px;display:grid;place-items:center;background:#dfff68;color:#161c2c;border-radius:11px;transform:rotate(-6deg)}
+.mark svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.role{font-size:.86rem}.role select{background-color:#fff;color:#171d28;border-color:#d5dbe9}
+.hero{min-height:348px;margin-top:24px;padding:clamp(25px,4.5vw,57px);border-radius:24px;background:#18233e;color:#f9faff;overflow:hidden;align-items:center;display:flex;box-shadow:0 14px 38px #1f2d4818}
+.hero-copy{position:relative;z-index:2}.hero .overline{display:flex;align-items:center;gap:.55rem;margin-bottom:.8rem;font-size:.75rem;color:#dfff68;font-weight:850;letter-spacing:.125em}
+.hero .overline i{display:inline-block;width:19px;height:2px;background:#dfff68}
+.hero h1{font-size:clamp(2.7rem,6.35vw,5.55rem);font-weight:900;line-height:.99;letter-spacing:-.085em;margin:0 0 1.12rem}
+.hero h1 em{font-style:normal;color:#dfff68}
+.hero .hero-description{font-size:clamp(.92rem,1.8vw,1.12rem);color:#e5eaff;line-height:1.52;max-width:22rem;margin:0}
+.hero .court-art{position:absolute;z-index:0;width:68%;height:115%;right:-3%;top:-4%;bottom:auto;color:inherit;opacity:1;overflow:visible}
+.hero:after{content:"";position:absolute;z-index:1;inset:0;background:linear-gradient(90deg,#18233e 0%,#18233e 23%,transparent 59%);pointer-events:none}
+.court-caption{position:absolute;z-index:2;right:1.4rem;bottom:1rem;color:#f1f3ff;font-weight:800;font-size:.67rem;letter-spacing:.19em}
+.banner{background:transparent;border-bottom:1px solid var(--line);padding:.9rem 0;margin:0 0 1.1rem;font-size:.87rem}.banner strong{color:#293aa2;margin-right:.45rem}
+.tabs{width:fit-content;max-width:100%;padding:4px;gap:.31rem;border:1px solid #d8dcea;background:#e9ecf6;border-radius:13px;margin-bottom:1.45rem}
+.tabs button{border:0;border-radius:9px;padding:.45rem .95rem;min-height:44px;font-size:.94rem;color:#343e59;white-space:nowrap}
+.tabs button[aria-pressed="true"]{background:#2739ae;color:white;box-shadow:0 2px 5px #2739ae26}
+.rowhead h2{font-size:clamp(1.45rem,3.5vw,2rem);font-weight:870;letter-spacing:-.055em}
+.rowhead .section-kicker{font-size:.72rem;font-weight:850;letter-spacing:.13em;color:#3344b7;margin:0 0 .15rem}
+.dates button{border-color:#d5dbe9;background:white;border-radius:10px;color:#27355b;font-size:.84rem}
+.dates button[aria-pressed="true"]{background:#dfff68;border-color:#bfd54c;color:#172239}
+.metrics{gap:.55rem}.metric{position:relative;background:#fff;border:1px solid #d5dbe9;border-radius:11px;color:#475162;font-size:.83rem}
+.metric strong{color:#2538a7;font-size:1.25rem;font-weight:850}
+.slot,.member{border-color:#d5dbe9;border-radius:15px;box-shadow:0 4px 14px #1e26480a}
+.slot{border-top:3px solid #4055cd}.slot-head h3{color:#222c59;font-weight:850}
+.pill{color:#2638a5;background:#edf0ff}.notice{color:#2638a5}.person input{accent-color:#3348c0}
+.save{background:#293bb4;border-color:#293bb4;border-radius:9px}.secondary{border-radius:9px}.empty{border-color:#aeb9d8}
+button:focus-visible,select:focus-visible,input:focus-visible{outline-color:#455be4}
+@media(max-width:700px){.hero{min-height:315px;padding:31px 24px}.hero .court-art{width:92%;right:-24%;top:8%;height:102%}.hero:after{background:linear-gradient(90deg,#18233e 6%,#18233ee8 32%,#18233e19 86%)}.court-caption{right:1rem}}
+@media(max-width:460px){.shell{width:calc(100% - 28px)}.head{min-height:68px;gap:.5rem}.brand{gap:.55rem}.mark{width:35px;height:35px}.mark svg{width:27px;height:27px}.role{gap:.3rem;font-size:.75rem}.role select{min-height:42px;padding-left:.55rem}.hero{margin-top:16px;min-height:269px;padding:23px 17px;border-radius:17px}.hero .court-art{right:-30%;width:104%;top:11%}.hero h1{font-size:clamp(2.4rem,11vw,3.2rem)}.hero .overline{font-size:.63rem;letter-spacing:.10em}.court-caption{font-size:.52rem;letter-spacing:.1em;bottom:.75rem}.banner{line-height:1.5}.banner strong{display:block}.tabs{margin-bottom:1.1rem}.metric{padding:.55rem .5rem}.slot{padding:12px}}
+@media(max-width:345px){.brand strong{font-size:1rem}.brand small{font-size:.7rem}.role{flex-direction:column;align-items:flex-start;gap:0}}
+
+/* Calendar is the work surface; keep a compact branded header above it. */
+.hero{min-height:214px;padding-block:28px}
+.hero h1{font-size:clamp(2.5rem,5.1vw,4.2rem);margin-bottom:.65rem}
+.hero .court-art{height:148%;top:-24%}
+.calendar-head{display:flex;justify-content:space-between;align-items:start;gap:.75rem;flex-wrap:wrap}
+.calendar-head p:not(.section-kicker){margin-bottom:.65rem}
+.calendar-modes{display:flex;gap:3px;background:#e8ecf6;border-radius:12px;padding:4px;border:1px solid var(--line);margin-bottom:.75rem}
+.calendar-modes button{border:0;border-radius:8px;padding:.35rem .65rem;min-height:44px;background:transparent;color:#35415f;font-size:.875rem;font-weight:750}
+.calendar-modes button[aria-pressed=true]{background:#2538a7;color:#fff}
+.week-board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);border-radius:15px;overflow:hidden;background:white}
+.week-board[hidden]{display:none}
+.week-day{min-width:0;background:#f9faff;border-right:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:8px}
+.week-day:last-child{border-right:0}
+.week-day h3{font-size:.95rem;color:#27355b;margin:0;padding:.4rem .15rem}
+.week-day h3 span{color:#2538a7}
+.week-day h3 small{color:var(--muted);margin-left:.3rem;font-size:.8rem;font-weight:600}
+.week-lesson{text-align:left;display:grid;gap:.2rem;background:white;color:#23315b;border:1px solid #cfd6f1;border-left:4px solid #4055cd;border-radius:9px;padding:.65rem .55rem;min-height:44px;overflow-wrap:anywhere;line-height:1.32}
+.week-lesson:hover{background:#f3f5ff}
+.week-lesson strong{font-variant-numeric:tabular-nums;font-size:.95rem;color:#2438a7}
+.week-lesson span{font-size:.9rem;font-weight:750}
+.week-lesson small,.week-empty{font-size:.82rem;color:var(--muted)}
+.week-empty{margin:0;padding:.35rem .15rem}
+.day-heading{font-size:1.03rem;color:#2638a5;margin:.9rem 0 0}
+.dates button{display:grid;justify-items:center;align-content:center;gap:.12rem;min-height:52px;font-size:.875rem}
+.dates strong{font-size:1.08rem;line-height:1.1}
+.slot:focus{outline:3px solid #455be4;outline-offset:3px;scroll-margin-top:16px}
+@media(max-width:849px){.week-board{grid-template-columns:1fr}.week-day{display:grid;grid-template-columns:1fr;border-right:0;border-bottom:1px solid var(--line)}.week-day:last-child{border-bottom:0}}
+@media(max-width:460px){.hero{min-height:165px;padding-block:17px}.hero h1{font-size:clamp(2rem,9.2vw,2.55rem)}.hero .court-art{top:-14%;height:134%}.hero .hero-description,.court-caption{display:none}}
+
+/* A calendar date is context, not decoration. Give it the first visual row. */
+.hero + .tabs{margin-top:1rem}
+.calendar-head{align-items:center;margin-bottom:.7rem}
+.calendar-head .calendar-modes{margin-bottom:0}
+.calendar-context{display:flex;align-items:center;justify-content:space-between;gap:.65rem;margin-bottom:.7rem;padding:.85rem 1rem;background:#18233e;color:#fff;border-radius:13px;box-shadow:0 4px 14px #1e26481c}
+.calendar-context-copy{min-width:0}
+#calendarDate{margin:0;line-height:1.25;font-size:clamp(1.15rem,3vw,1.65rem);font-weight:850;letter-spacing:-.04em;color:#fff}
+#sampleRange{margin:.3rem 0 0;color:#e5eaff;font-size:.875rem;line-height:1.35}
+.sample-tag{background:#dfff68;color:#171d28;padding:.28rem .48rem;border-radius:6px;font-size:.78rem;line-height:1.3;font-weight:850;white-space:nowrap}
+.dates button{gap:.2rem}
+.dates button small{color:#475162;font-size:.8rem}
+.dates button[aria-pressed=true] small{color:#27355b}
+#demoNote{margin:1rem 0 0;border-bottom:0;border-top:1px solid var(--line)}
+@media(max-width:620px){.hero{display:none}.hero + .tabs{margin-top:.65rem;margin-bottom:.7rem}.calendar-head{gap:.4rem}.calendar-head .section-kicker{display:none}.calendar-context{position:sticky;top:0;z-index:3}.slot:focus{scroll-margin-top:106px}}
+@media(max-width:380px){.calendar-context{padding:.65rem .6rem;gap:.35rem}#calendarDate{font-size:1.06rem}#sampleRange{font-size:.8rem}.sample-tag{font-size:.73rem;padding:.24rem .35rem}.calendar-modes button{padding-inline:.48rem}.calendar-head h2{font-size:1.32rem}}
+
+/* App-only surfaces (staff sign-in, operator panels) on the Club Desk palette. */
+.staff-bar{color:#f8fafc}.staff-bar .secondary{background:#fff;color:#2538a7;border-color:#d5dbe9}
+.staff-panel,.week-preview,.export-panel{border-color:#d5dbe9;border-radius:15px;box-shadow:0 4px 14px #1e26480a}
+.staff-panel form input,.member-search input,.member-note textarea,select,.export-dates input{border-color:#c9d1e8}
+.calendar-tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.calendar-tools .secondary{min-height:44px}
+#weekPreview{margin-bottom:.9rem}
+.week-preview-entry{border-left:4px solid #4055cd}
+.history-list li{border-color:#d5dbe9}
+.note-conflict{border-color:#cdd96a;background:#f9ffe3;color:#2b3410}
+.person b{color:#2538a7}
+.draft-note{color:#3344b7}
+@media(max-width:620px){.calendar-tools{width:100%;justify-content:space-between}}
+.staff-quick-hint{margin:.2rem 0 0;font-size:.85rem;color:#3344b7}

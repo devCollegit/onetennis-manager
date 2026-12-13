@@ -58,11 +58,125 @@ form#renewalPreviewForm{display:grid;gap:10px}
 .export-list .week-preview-entry{overflow-wrap:anywhere}
 @media(max-width:400px){.export-dates{grid-template-columns:minmax(0,1fr)}}
 .note-conflict{margin:0;padding:.5rem .7rem;border:1px solid #d9b56a;border-radius:.5rem;background:#fff8e6;color:#4a3a10;font-size:.92rem}
+
+/* ===== OneTennis Club Desk design layer (ported from reference site v5, 9b02981). Overrides the base palette above. ===== */
+/* OneTennis Club Desk. Keep the court artwork separate from the work surface. */
+:root{--ink:#171d28;--muted:#475162;--line:#d5dbe9;--green:#2538a7;--soft:#edf0ff;--paper:#f5f6fa;--acid:#dfff68}
+.shell{width:min(calc(100% - 56px),1120px)}
+.top{background:#161c2c;border-bottom:0;color:#f8fafc}
+.head{min-height:74px}
+.brand{gap:.75rem}.brand strong{font-size:1.15rem;font-weight:900;letter-spacing:-.065em;line-height:1.14;color:#fff}.brand strong span{color:#dfff68}
+.brand small{font-size:.78rem;color:#dce2f3;letter-spacing:0;font-weight:650;margin-top:.22rem}
+.mark{width:42px;height:42px;display:grid;place-items:center;background:#dfff68;color:#161c2c;border-radius:11px;transform:rotate(-6deg)}
+.mark svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.role{font-size:.86rem}.role select{background-color:#fff;color:#171d28;border-color:#d5dbe9}
+.hero{min-height:348px;margin-top:24px;padding:clamp(25px,4.5vw,57px);border-radius:24px;background:#18233e;color:#f9faff;overflow:hidden;align-items:center;display:flex;box-shadow:0 14px 38px #1f2d4818}
+.hero-copy{position:relative;z-index:2}.hero .overline{display:flex;align-items:center;gap:.55rem;margin-bottom:.8rem;font-size:.75rem;color:#dfff68;font-weight:850;letter-spacing:.125em}
+.hero .overline i{display:inline-block;width:19px;height:2px;background:#dfff68}
+.hero h1{font-size:clamp(2.7rem,6.35vw,5.55rem);font-weight:900;line-height:.99;letter-spacing:-.085em;margin:0 0 1.12rem}
+.hero h1 em{font-style:normal;color:#dfff68}
+.hero .hero-description{font-size:clamp(.92rem,1.8vw,1.12rem);color:#e5eaff;line-height:1.52;max-width:22rem;margin:0}
+.hero .court-art{position:absolute;z-index:0;width:68%;height:115%;right:-3%;top:-4%;bottom:auto;color:inherit;opacity:1;overflow:visible}
+.hero:after{content:"";position:absolute;z-index:1;inset:0;background:linear-gradient(90deg,#18233e 0%,#18233e 23%,transparent 59%);pointer-events:none}
+.court-caption{position:absolute;z-index:2;right:1.4rem;bottom:1rem;color:#f1f3ff;font-weight:800;font-size:.67rem;letter-spacing:.19em}
+.banner{background:transparent;border-bottom:1px solid var(--line);padding:.9rem 0;margin:0 0 1.1rem;font-size:.87rem}.banner strong{color:#293aa2;margin-right:.45rem}
+.tabs{width:fit-content;max-width:100%;padding:4px;gap:.31rem;border:1px solid #d8dcea;background:#e9ecf6;border-radius:13px;margin-bottom:1.45rem}
+.tabs button{border:0;border-radius:9px;padding:.45rem .95rem;min-height:44px;font-size:.94rem;color:#343e59;white-space:nowrap}
+.tabs button[aria-pressed="true"]{background:#2739ae;color:white;box-shadow:0 2px 5px #2739ae26}
+.rowhead h2{font-size:clamp(1.45rem,3.5vw,2rem);font-weight:870;letter-spacing:-.055em}
+.rowhead .section-kicker{font-size:.72rem;font-weight:850;letter-spacing:.13em;color:#3344b7;margin:0 0 .15rem}
+.dates button{border-color:#d5dbe9;background:white;border-radius:10px;color:#27355b;font-size:.84rem}
+.dates button[aria-pressed="true"]{background:#dfff68;border-color:#bfd54c;color:#172239}
+.metrics{gap:.55rem}.metric{position:relative;background:#fff;border:1px solid #d5dbe9;border-radius:11px;color:#475162;font-size:.83rem}
+.metric strong{color:#2538a7;font-size:1.25rem;font-weight:850}
+.slot,.member{border-color:#d5dbe9;border-radius:15px;box-shadow:0 4px 14px #1e26480a}
+.slot{border-top:3px solid #4055cd}.slot-head h3{color:#222c59;font-weight:850}
+.pill{color:#2638a5;background:#edf0ff}.notice{color:#2638a5}.person input{accent-color:#3348c0}
+.save{background:#293bb4;border-color:#293bb4;border-radius:9px}.secondary{border-radius:9px}.empty{border-color:#aeb9d8}
+button:focus-visible,select:focus-visible,input:focus-visible{outline-color:#455be4}
+@media(max-width:700px){.hero{min-height:315px;padding:31px 24px}.hero .court-art{width:92%;right:-24%;top:8%;height:102%}.hero:after{background:linear-gradient(90deg,#18233e 6%,#18233ee8 32%,#18233e19 86%)}.court-caption{right:1rem}}
+@media(max-width:460px){.shell{width:calc(100% - 28px)}.head{min-height:68px;gap:.5rem}.brand{gap:.55rem}.mark{width:35px;height:35px}.mark svg{width:27px;height:27px}.role{gap:.3rem;font-size:.75rem}.role select{min-height:42px;padding-left:.55rem}.hero{margin-top:16px;min-height:269px;padding:23px 17px;border-radius:17px}.hero .court-art{right:-30%;width:104%;top:11%}.hero h1{font-size:clamp(2.4rem,11vw,3.2rem)}.hero .overline{font-size:.63rem;letter-spacing:.10em}.court-caption{font-size:.52rem;letter-spacing:.1em;bottom:.75rem}.banner{line-height:1.5}.banner strong{display:block}.tabs{margin-bottom:1.1rem}.metric{padding:.55rem .5rem}.slot{padding:12px}}
+@media(max-width:345px){.brand strong{font-size:1rem}.brand small{font-size:.7rem}.role{flex-direction:column;align-items:flex-start;gap:0}}
+
+/* Calendar is the work surface; keep a compact branded header above it. */
+.hero{min-height:214px;padding-block:28px}
+.hero h1{font-size:clamp(2.5rem,5.1vw,4.2rem);margin-bottom:.65rem}
+.hero .court-art{height:148%;top:-24%}
+.calendar-head{display:flex;justify-content:space-between;align-items:start;gap:.75rem;flex-wrap:wrap}
+.calendar-head p:not(.section-kicker){margin-bottom:.65rem}
+.calendar-modes{display:flex;gap:3px;background:#e8ecf6;border-radius:12px;padding:4px;border:1px solid var(--line);margin-bottom:.75rem}
+.calendar-modes button{border:0;border-radius:8px;padding:.35rem .65rem;min-height:44px;background:transparent;color:#35415f;font-size:.875rem;font-weight:750}
+.calendar-modes button[aria-pressed=true]{background:#2538a7;color:#fff}
+.week-board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);border-radius:15px;overflow:hidden;background:white}
+.week-board[hidden]{display:none}
+.week-day{min-width:0;background:#f9faff;border-right:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:8px}
+.week-day:last-child{border-right:0}
+.week-day h3{font-size:.95rem;color:#27355b;margin:0;padding:.4rem .15rem}
+.week-day h3 span{color:#2538a7}
+.week-day h3 small{color:var(--muted);margin-left:.3rem;font-size:.8rem;font-weight:600}
+.week-lesson{text-align:left;display:grid;gap:.2rem;background:white;color:#23315b;border:1px solid #cfd6f1;border-left:4px solid #4055cd;border-radius:9px;padding:.65rem .55rem;min-height:44px;overflow-wrap:anywhere;line-height:1.32}
+.week-lesson:hover{background:#f3f5ff}
+.week-lesson strong{font-variant-numeric:tabular-nums;font-size:.95rem;color:#2438a7}
+.week-lesson span{font-size:.9rem;font-weight:750}
+.week-lesson small,.week-empty{font-size:.82rem;color:var(--muted)}
+.week-empty{margin:0;padding:.35rem .15rem}
+.day-heading{font-size:1.03rem;color:#2638a5;margin:.9rem 0 0}
+.dates button{display:grid;justify-items:center;align-content:center;gap:.12rem;min-height:52px;font-size:.875rem}
+.dates strong{font-size:1.08rem;line-height:1.1}
+.slot:focus{outline:3px solid #455be4;outline-offset:3px;scroll-margin-top:16px}
+@media(max-width:849px){.week-board{grid-template-columns:1fr}.week-day{display:grid;grid-template-columns:1fr;border-right:0;border-bottom:1px solid var(--line)}.week-day:last-child{border-bottom:0}}
+@media(max-width:460px){.hero{min-height:165px;padding-block:17px}.hero h1{font-size:clamp(2rem,9.2vw,2.55rem)}.hero .court-art{top:-14%;height:134%}.hero .hero-description,.court-caption{display:none}}
+
+/* A calendar date is context, not decoration. Give it the first visual row. */
+.hero + .tabs{margin-top:1rem}
+.calendar-head{align-items:center;margin-bottom:.7rem}
+.calendar-head .calendar-modes{margin-bottom:0}
+.calendar-context{display:flex;align-items:center;justify-content:space-between;gap:.65rem;margin-bottom:.7rem;padding:.85rem 1rem;background:#18233e;color:#fff;border-radius:13px;box-shadow:0 4px 14px #1e26481c}
+.calendar-context-copy{min-width:0}
+#calendarDate{margin:0;line-height:1.25;font-size:clamp(1.15rem,3vw,1.65rem);font-weight:850;letter-spacing:-.04em;color:#fff}
+#sampleRange{margin:.3rem 0 0;color:#e5eaff;font-size:.875rem;line-height:1.35}
+.sample-tag{background:#dfff68;color:#171d28;padding:.28rem .48rem;border-radius:6px;font-size:.78rem;line-height:1.3;font-weight:850;white-space:nowrap}
+.dates button{gap:.2rem}
+.dates button small{color:#475162;font-size:.8rem}
+.dates button[aria-pressed=true] small{color:#27355b}
+#demoNote{margin:1rem 0 0;border-bottom:0;border-top:1px solid var(--line)}
+@media(max-width:620px){.hero{display:none}.hero + .tabs{margin-top:.65rem;margin-bottom:.7rem}.calendar-head{gap:.4rem}.calendar-head .section-kicker{display:none}.calendar-context{position:sticky;top:0;z-index:3}.slot:focus{scroll-margin-top:106px}}
+@media(max-width:380px){.calendar-context{padding:.65rem .6rem;gap:.35rem}#calendarDate{font-size:1.06rem}#sampleRange{font-size:.8rem}.sample-tag{font-size:.73rem;padding:.24rem .35rem}.calendar-modes button{padding-inline:.48rem}.calendar-head h2{font-size:1.32rem}}
+
+/* App-only surfaces (staff sign-in, operator panels) on the Club Desk palette. */
+.staff-bar{color:#f8fafc}.staff-bar .secondary{background:#fff;color:#2538a7;border-color:#d5dbe9}
+.staff-panel,.week-preview,.export-panel{border-color:#d5dbe9;border-radius:15px;box-shadow:0 4px 14px #1e26480a}
+.staff-panel form input,.member-search input,.member-note textarea,select,.export-dates input{border-color:#c9d1e8}
+.calendar-tools{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.calendar-tools .secondary{min-height:44px}
+#weekPreview{margin-bottom:.9rem}
+.week-preview-entry{border-left:4px solid #4055cd}
+.history-list li{border-color:#d5dbe9}
+.note-conflict{border-color:#cdd96a;background:#f9ffe3;color:#2b3410}
+.person b{color:#2538a7}
+.draft-note{color:#3344b7}
+@media(max-width:620px){.calendar-tools{width:100%;justify-content:space-between}}
+.staff-quick-hint{margin:.2rem 0 0;font-size:.85rem;color:#3344b7}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
 const COACH={"coach-a":"코치 A","coach-b":"코치 B",admin:"운영자"};
 const DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
+function dateParts(iso){const [year,month,day]=iso.split("-").map(Number);return {year,month,day};}
+function fullDate(iso,label){const {year,month,day}=dateParts(iso);return year+"년 "+month+"월 "+day+"일 "+label+"요일";}
+function dateRange(first,last){
+ const a=dateParts(first),b=dateParts(last);
+ const prefix=a.year+"년 "+a.month+"월 ";
+ if(a.year===b.year&&a.month===b.month) return prefix+a.day+"~"+b.day+"일";
+ const tail=(a.year!==b.year?b.year+"년 ":"")+b.month+"월 "+b.day+"일";
+ return prefix+a.day+"일 ~ "+tail;
+}
+function endTime(time,duration){
+ const [h,m]=time.split(":").map(Number);
+ const end=h*60+m+duration;
+ return [Math.floor(end/60),end%60].map(n=>String(n).padStart(2,"0")).join(":");
+}
+function daySlots(slots,date){return slots.filter(s=>s.date===date).slice().sort((a,b)=>a.time.localeCompare(b.time)||a.court.localeCompare(b.court));}
 const KEY="one-tennis-demo-v1";
 function seed(){ return {
   "members": [
@@ -228,7 +342,7 @@ function applyMemberNote(data,role,{memberId,lessonNote,expected}){
   member.lessonNote=normalizeLessonNote(lessonNote);
   return scope(data,role);
 }
-if(typeof module!=="undefined"&&module.exports){module.exports={seed,scope,applyAttendance,applyMemberNote,normalizeLessonNote};}
+if(typeof module!=="undefined"&&module.exports){module.exports={seed,scope,applyAttendance,applyMemberNote,normalizeLessonNote,endTime,daySlots,fullDate,dateRange};}
 if(typeof document!=="undefined"){
 const browserMode=document.documentElement.dataset.mode==="browser";
 const $=id=>document.getElementById(id);
@@ -236,6 +350,7 @@ const role=$("role");
 const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
+let calendarMode=typeof window!=="undefined"&&typeof window.matchMedia==="function"&&window.matchMedia("(min-width: 850px)").matches?"week":"day";
 const drafts=new Map();
 let memberEdit=null, assignmentEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
@@ -299,6 +414,7 @@ function lockStaff(message="",canSignIn=true){
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
  if($("staffCode"))$("staffCode").value="";
+ if(typeof fillQuickCode==="function")fillQuickCode();
  render();clear();
  if(message)stateError(new Error(message));
 }
@@ -320,13 +436,25 @@ async function checkStaff(){
    if($("demoNote"))$("demoNote").textContent="가상 데이터 전용. 역할 선택은 로그인이 아닙니다. 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.";
    $("modeLabel").textContent="SQLite 가상 데이터에 저장합니다. 역할 선택은 실제 로그인 기능이 아닙니다.";
    await refresh();
-  }else if(res.status===401)lockStaff();
+  }else if(res.status===401){
+   let body=null;try{body=await res.json();}catch{}
+   quickCodes=body&&body.quickCodes&&typeof body.quickCodes==="object"?body.quickCodes:null;
+   lockStaff();
+  }
   else if(res.ok)acceptStaff(await res.json());
   else lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);
  }catch{lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);}
  finally{staffChecking=false;}
 }
+let quickCodes=null;
+function fillQuickCode(){
+ const code=$("staffCode"), loginRole=$("staffRole");
+ if(!quickCodes||!code||!loginRole)return;
+ code.value=quickCodes[loginRole.value]??"";
+ if($("staffQuickHint"))$("staffQuickHint").hidden=!code.value;
+}
 if(staffFeature){
+ $("staffRole")?.addEventListener("change",fillQuickCode);
  staffSignIn.addEventListener("submit",async e=>{
   e.preventDefault();if(busy||staffChecking)return;clear();
   const code=$("staffCode"), loginRole=$("staffRole");
@@ -340,7 +468,7 @@ if(staffFeature){
    if(!res.ok)throw new Error(res.status===429?"시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.":"체험 계정이나 코드가 맞지 않거나 로그인할 수 없습니다.");
    acceptStaff(await res.json());
   }catch(err){stateError(err);}
-  finally{busy=false;for(const control of Array.from(staffSignIn.elements??[]))control.disabled=false;}
+  finally{busy=false;for(const control of Array.from(staffSignIn.elements??[]))control.disabled=false;fillQuickCode();}
  });
  $("staffSignOut")?.addEventListener("click",async()=>{
   if(busy||staffChecking||!state)return;
@@ -827,11 +955,33 @@ function renderMembers(){
  }).join("");
 }
 function render(){
- const active=(state?.slots??[]).filter(x=>x.date===date);
- $("dates").innerHTML=DAYS.map(d=>'<button type="button" data-date="'+d.date+'" aria-pressed="'+(date===d.date)+'">'+Number(d.date.slice(-2))+'일 '+d.label+'</button>').join("");
+ const slots=state?.slots??[];
+ const active=daySlots(slots,date);
+ const selectedDay=DAYS.find(d=>d.date===date)??DAYS[0];
+ const week=calendarMode==="week";
+ const range=dateRange(DAYS[0].date,DAYS.at(-1).date);
+ const heading=week?range:fullDate(date,selectedDay.label);
+ const context=$("calendarDate");
+ if(context&&context.textContent!==heading)context.textContent=heading;
+ if($("sampleRange"))$("sampleRange").textContent=week?"시범 운영 기간 · 월~금":"시범 주간: "+range;
+ if($("weekBoard"))$("weekBoard").hidden=!week;
+ if($("dayBoard"))$("dayBoard").hidden=week;
+ if($("calendarMode"))for(const b of $("calendarMode").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.modeView===calendarMode));
+ if($("weekBoard"))$("weekBoard").innerHTML=!state?'<p class="empty">시간표를 불러오는 중입니다.</p>':DAYS.map(d=>{
+  const lessons=daySlots(slots,d.date);
+  return '<section class="week-day"><h3><span>'+d.label+'</span> '+dateParts(d.date).day+'일 <small>'+lessons.length+'건</small></h3>'+
+   (lessons.length?lessons.map(s=>{
+    const pending=s.members.filter(m=>m.status==="pending").length;
+    return '<button type="button" class="week-lesson" data-slot-open="'+esc(s.id)+'" data-date="'+d.date+'"><strong>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+'</strong><span>'+esc(s.title)+'</span><small>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</small><small>회원 '+s.members.length+'명 · '+(pending?'미기록 '+pending+'명':'출결 완료')+'</small></button>';
+   }).join(""):'<p class="week-empty">수업 없음</p>')+'</section>';
+ }).join("");
+ $("dates").innerHTML=DAYS.map(d=>{
+  const count=daySlots(slots,d.date).length;
+  return '<button type="button" data-date="'+d.date+'" aria-pressed="'+(date===d.date)+'" aria-label="'+fullDate(d.date,d.label)+' · '+(count?'레슨 '+count+'건':'레슨 없음')+'"><span>'+d.label+'</span><strong>'+dateParts(d.date).day+'일</strong><small>'+(count?count+'건':'없음')+'</small></button>';
+ }).join("");
  const stats=active.flatMap(s=>s.members);
  $("metrics").innerHTML=[["수업",active.length],["미기록",stats.filter(m=>m.status==="pending").length],["차감 처리",stats.filter(m=>m.deducted).length]].map(([a,b])=>'<div class="metric">'+a+'<strong>'+b+'건</strong></div>').join("");
- $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot"><div class="slot-head"><div><h3>'+esc(s.time)+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
+ $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot" id="lesson-'+esc(s.id)+'" tabindex="-1"><div class="slot-head"><div><h3>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
    const draft=drafts.get(rowKey(s.id,m.id)), edit=draft??m;
    return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite" aria-atomic="true">'+esc(draftNote(m,draft))+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
@@ -859,7 +1009,7 @@ function render(){
 async function refresh(){
  const rev=++revision;clear();state=null;render();
  try{const data=await request("state");if(rev!==revision)return;state=data;render();}
- catch(e){if(rev===revision){$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
+ catch(e){if(rev===revision){if($("weekBoard"))$("weekBoard").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
 }
 role.addEventListener("change",()=>{
  if(staffMode||busy||memberEdit){
@@ -945,7 +1095,18 @@ if(memberList){
  });
 }
 document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-view]");if(b)switchView(b.dataset.view);});
-$("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]").focus();}});
+$("calendarMode")?.addEventListener("click",e=>{
+ const button=e.target.closest("[data-mode-view]");
+ if(!button||busy)return;
+ calendarMode=button.dataset.modeView;clear();render();
+});
+$("weekBoard")?.addEventListener("click",e=>{
+ const button=e.target.closest("[data-slot-open]");
+ if(!button||busy)return;
+ date=button.dataset.date;calendarMode="day";clear();render();
+ $("lesson-"+button.dataset.slotOpen)?.focus();
+});
+$("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]")?.focus();}});
 $("slots").addEventListener("change",e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;
  const data=readRow(form), before=storedRow(data);
@@ -992,25 +1153,38 @@ if(browserMode){
 if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 }
 </script></head>
-<body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true">◒</span><div><strong>원테니스 매니저</strong><small>ONETENNIS ACADEMY</small></div></div><div id="staffBar" class="staff-bar" hidden><strong id="staffIdentity"></strong><button type="button" id="staffSignOut" class="secondary">로그아웃</button></div><label id="demoRole" class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
-<main class="shell"><section class="hero" aria-labelledby="heading"><div><p class="overline">시범 운영 화면</p><h1 id="heading">오늘 레슨을 정리하세요</h1><p>출결을 남기고, 수강권 차감은 확인한 뒤 별도로 기록합니다.</p></div><svg viewBox="0 0 160 105" aria-hidden="true"><g fill="none" stroke="currentColor"><rect x="6" y="6" width="148" height="93" rx="2"/><path d="M6 18h148M6 87h148M80 6v93M38 18v69m84-69v69M38 52h84"/></g><circle cx="105" cy="59" r="6" fill="#cdeb92"/></svg></section>
+<body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10"/><path d="M8 10c6 3 8 8 7 16M17 6c-1 8 1 13 7 16"/></svg></span><div><strong>ONE<span>TENNIS</span></strong><small>원테니스 매니저</small></div></div><div id="staffBar" class="staff-bar" hidden><strong id="staffIdentity"></strong><button type="button" id="staffSignOut" class="secondary">로그아웃</button></div><label id="demoRole" class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
+<main class="shell"><section class="hero" aria-labelledby="heading">
+<div class="hero-copy"><p class="overline"><i aria-hidden="true"></i> ONETENNIS CLUB DESK</p><h1 id="heading">레슨 운영,<br><em>한 코트에.</em></h1><p class="hero-description">시간표부터 출결, 수강권까지.<br>코트에 집중할 수 있게.</p></div>
+<svg class="court-art" viewBox="0 0 570 330" aria-hidden="true">
+<defs><pattern id="court-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#d5f4ec" stroke-opacity=".10"/></pattern></defs>
+<path d="M0 0H570V330H0Z" fill="url(#court-grid)"/>
+<g transform="translate(94 33) rotate(-13 258 160)"><rect x="5" y="16" width="510" height="281" rx="3" fill="#10182e" opacity=".45"/><rect width="510" height="281" rx="3" fill="#344cd6"/>
+<g fill="none" stroke="#eff5ff" stroke-width="3"><rect x="28" y="22" width="454" height="237"/><path d="M28 56H482M28 225H482M255 22V259M133 56V225M377 56V225M133 141H377"/></g>
+<path d="M255 14V267" stroke="#eef4ff" stroke-width="5" stroke-dasharray="2 4"/>
+<path d="M78 241Q132 178 307 103" fill="none" stroke="#dfff68" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round"/>
+<circle cx="308" cy="104" r="34" fill="#17273e" opacity=".24" transform="translate(4 8)"/><circle cx="308" cy="104" r="30" fill="#dfff68"/><path d="M285 85q33 4 34 47m-24-55q-1 38 33 45" fill="none" stroke="#647a29" stroke-width="1.8"/>
+</g></svg>
+<div class="court-caption" aria-hidden="true">THE COURT IS YOURS</div></section>
 <p class="banner" id="demoNote"><strong>가상 데이터 전용. 역할 선택은 로그인이 아닙니다.</strong> 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.</p><div id="error" class="error" role="alert" hidden></div><p id="notice" class="notice" role="status" aria-live="polite"></p><section id="staffGate" class="staff-panel" hidden aria-labelledby="staffGateHeading">
 <h2 id="staffGateHeading">직원 체험 로그인</h2>
 <p id="staffGateHelp">운영자가 발급한 일회용 코드 또는 로컬 실행 화면의 코드로 로그인하세요. 실제 직원 정보나 비밀번호를 입력하지 마세요.</p>
 <form id="staffSignIn" aria-describedby="staffGateHelp" hidden>
 <label for="staffRole">체험 계정</label><select name="role" id="staffRole"><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option><option value="admin">운영자</option></select>
 <label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="password" autocomplete="off" required>
+<p id="staffQuickHint" class="staff-quick-hint" hidden>로컬 시범용 고정 코드가 자동 입력되었습니다. 바로 로그인하세요.</p>
 <button type="submit" class="save">로그인</button>
 </form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>
 </section><div id="workArea" hidden>
 <nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button><button id="importPreviewTab" type="button" data-view="import-preview" aria-pressed="false" hidden>이관 미리보기</button><button id="exportTab" type="button" data-view="attendance-export" aria-pressed="false" hidden>출결 내보내기</button><button id="renewalPreviewTab" type="button" data-view="renewal-preview" aria-pressed="false" hidden>표시 설정</button></nav>
 
-<section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 등록된 시범 수업</p></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div>
+<section id="schedule" aria-labelledby="scheduleHeading"><div class="rowhead calendar-head"><div><p class="section-kicker">COURT SCHEDULE</p><h2 id="scheduleHeading">레슨 시간표</h2></div><div class="calendar-tools"><div id="calendarMode" class="calendar-modes" role="group" aria-label="시간표 보기"><button type="button" data-mode-view="day">하루 보기</button><button type="button" data-mode-view="week">주간 보기</button></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div></div>
+<div class="calendar-context"><div class="calendar-context-copy"><h3 id="calendarDate" aria-live="polite" aria-atomic="true"></h3><p id="sampleRange"></p></div><span class="sample-tag">가상 시간표</span></div>
 <div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
 <h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
 <p>주간 기본 시간표를 다음 주에 대입한 가상 일정입니다. 수업을 등록하거나 출결을 변경하지 않습니다.</p>
 <p id="weekPreviewStatus" role="status"></p><div id="weekPreviewRows"></div></div>
-<div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
+<div id="weekBoard" class="week-board" hidden aria-label="주간 시간표"></div><div id="dayBoard"><div id="dates" class="dates" role="group" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></div></section>
 <section id="members" hidden aria-labelledby="membersHeading"><div class="rowhead"><div><h2 id="membersHeading">회원·수강권</h2><p id="memberScope" aria-live="polite">표시 범위를 불러오는 중입니다.</p></div></div>
 <section id="renewalDue" class="staff-panel" hidden aria-labelledby="renewalDueHeading">
 <h3 id="renewalDueHeading">재등록 예정 명단</h3><p>운영자 전용 가상 명단입니다. 전체 회원 검색과는 별개입니다.</p>

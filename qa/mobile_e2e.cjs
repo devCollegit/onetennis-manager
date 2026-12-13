@@ -122,6 +122,36 @@ async function runCase(browser, width) {
     assert.equal(await other.locator('b').textContent(), '2');
     assert.equal(await status(other).inputValue(), 'pending');
     await noHorizontalOverflow(page, width, 'group schedule');
+
+    // Club Desk calendar: full date title follows the selected day, hero stays hidden on phones,
+    // the date title stays pinned while scrolling, and the week board opens a lesson's day detail.
+    const calendarDate = page.locator('#calendarDate');
+    assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 14일 월요일');
+    assert.ok(await page.locator('.hero').isHidden(), 'hero banner must stay hidden on phones');
+    const scrollProbe = await page.evaluate(() => {
+      const context = document.querySelector('.calendar-context');
+      const contextTop = context.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, contextTop + 120);
+      const rect = document.querySelector('#calendarDate').getBoundingClientRect();
+      return { scrollY: window.scrollY, contextTop, y: rect.y, scheduleBottom: document.querySelector('#schedule').getBoundingClientRect().bottom };
+    });
+    assert.ok(scrollProbe.scrollY > scrollProbe.contextTop, 'the coach schedule must be long enough to scroll past the date title: ' + JSON.stringify(scrollProbe));
+    assert.ok(scrollProbe.y >= 0 && scrollProbe.y < 80, 'date title must stay pinned at the top while scrolling: ' + JSON.stringify(scrollProbe));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#dates button[data-date="2026-12-16"]').tap();
+    assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 16일 수요일');
+    await page.locator('form[data-slot="s3"][data-member="m1"]').waitFor({ state: 'visible' });
+    assert.ok(await target.isHidden(), 'changing the day must swap the lesson list');
+    assert.match(await page.locator('#slots h3').first().textContent(), /18:00–18:20/);
+    await page.locator('#calendarMode button[data-mode-view="week"]').tap();
+    assert.ok(await page.locator('#dayBoard').isHidden());
+    assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 14~18일');
+    await noHorizontalOverflow(page, width, 'week board');
+    await page.locator('#weekBoard button[data-slot-open="s1"]').tap();
+    assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 14일 월요일');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'lesson-s1');
+    await target.waitFor({ state: 'visible' });
+    assert.ok(await page.locator('#weekBoard').isHidden());
     await inViewport(status(target), page, width, 'attendance dropdown');
     await inViewport(deducted(target), page, width, 'debit checkbox');
     await status(target).selectOption('present');
@@ -144,7 +174,7 @@ async function runCase(browser, width) {
     assert.equal(await deducted(other).isChecked(), false);
     await noHorizontalOverflow(page, width, 'reloaded group schedule');
     assert.deepEqual(pageErrors, [], 'no browser runtime errors');
-    console.log(`${width}px PASS: coach sign-in, member scope, fit/taps, single debit and isolated reload.`);
+    console.log(`${width}px PASS: coach sign-in, member scope, Club Desk date title/week board/pinned date, fit/taps, single debit and isolated reload.`);
   } finally {
     try { await context?.close(); } finally { await server.cleanup(); }
   }

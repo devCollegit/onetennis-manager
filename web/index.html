@@ -1,23 +1,36 @@
 <!doctype html><html lang="ko" data-mode="server"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>원테니스 매니저 · 체험판</title><meta name="description" content="가상 회원으로 시간표와 출결, 수강권 흐름을 확인하는 원테니스 체험판"><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head>
-<body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true">◒</span><div><strong>원테니스 매니저</strong><small>ONETENNIS ACADEMY</small></div></div><div id="staffBar" class="staff-bar" hidden><strong id="staffIdentity"></strong><button type="button" id="staffSignOut" class="secondary">로그아웃</button></div><label id="demoRole" class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
-<main class="shell"><section class="hero" aria-labelledby="heading"><div><p class="overline">시범 운영 화면</p><h1 id="heading">오늘 레슨을 정리하세요</h1><p>출결을 남기고, 수강권 차감은 확인한 뒤 별도로 기록합니다.</p></div><svg viewBox="0 0 160 105" aria-hidden="true"><g fill="none" stroke="currentColor"><rect x="6" y="6" width="148" height="93" rx="2"/><path d="M6 18h148M6 87h148M80 6v93M38 18v69m84-69v69M38 52h84"/></g><circle cx="105" cy="59" r="6" fill="#cdeb92"/></svg></section>
+<body><header class="top"><div class="shell head"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10"/><path d="M8 10c6 3 8 8 7 16M17 6c-1 8 1 13 7 16"/></svg></span><div><strong>ONE<span>TENNIS</span></strong><small>원테니스 매니저</small></div></div><div id="staffBar" class="staff-bar" hidden><strong id="staffIdentity"></strong><button type="button" id="staffSignOut" class="secondary">로그아웃</button></div><label id="demoRole" class="role" for="role">체험 역할<select id="role" aria-describedby="demoNote"><option value="admin">운영자</option><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option></select></label></div></header>
+<main class="shell"><section class="hero" aria-labelledby="heading">
+<div class="hero-copy"><p class="overline"><i aria-hidden="true"></i> ONETENNIS CLUB DESK</p><h1 id="heading">레슨 운영,<br><em>한 코트에.</em></h1><p class="hero-description">시간표부터 출결, 수강권까지.<br>코트에 집중할 수 있게.</p></div>
+<svg class="court-art" viewBox="0 0 570 330" aria-hidden="true">
+<defs><pattern id="court-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#d5f4ec" stroke-opacity=".10"/></pattern></defs>
+<path d="M0 0H570V330H0Z" fill="url(#court-grid)"/>
+<g transform="translate(94 33) rotate(-13 258 160)"><rect x="5" y="16" width="510" height="281" rx="3" fill="#10182e" opacity=".45"/><rect width="510" height="281" rx="3" fill="#344cd6"/>
+<g fill="none" stroke="#eff5ff" stroke-width="3"><rect x="28" y="22" width="454" height="237"/><path d="M28 56H482M28 225H482M255 22V259M133 56V225M377 56V225M133 141H377"/></g>
+<path d="M255 14V267" stroke="#eef4ff" stroke-width="5" stroke-dasharray="2 4"/>
+<path d="M78 241Q132 178 307 103" fill="none" stroke="#dfff68" stroke-width="3" stroke-dasharray="2 8" stroke-linecap="round"/>
+<circle cx="308" cy="104" r="34" fill="#17273e" opacity=".24" transform="translate(4 8)"/><circle cx="308" cy="104" r="30" fill="#dfff68"/><path d="M285 85q33 4 34 47m-24-55q-1 38 33 45" fill="none" stroke="#647a29" stroke-width="1.8"/>
+</g></svg>
+<div class="court-caption" aria-hidden="true">THE COURT IS YOURS</div></section>
 <p class="banner" id="demoNote"><strong>가상 데이터 전용. 역할 선택은 로그인이 아닙니다.</strong> 실제 회원·결제 정보나 기존 구글 시트에는 연결되지 않습니다.</p><div id="error" class="error" role="alert" hidden></div><p id="notice" class="notice" role="status" aria-live="polite"></p><section id="staffGate" class="staff-panel" hidden aria-labelledby="staffGateHeading">
 <h2 id="staffGateHeading">직원 체험 로그인</h2>
 <p id="staffGateHelp">운영자가 발급한 일회용 코드 또는 로컬 실행 화면의 코드로 로그인하세요. 실제 직원 정보나 비밀번호를 입력하지 마세요.</p>
 <form id="staffSignIn" aria-describedby="staffGateHelp" hidden>
 <label for="staffRole">체험 계정</label><select name="role" id="staffRole"><option value="coach-a">코치 A</option><option value="coach-b">코치 B</option><option value="admin">운영자</option></select>
 <label for="staffCode">체험 코드</label><input name="code" id="staffCode" type="password" autocomplete="off" required>
+<p id="staffQuickHint" class="staff-quick-hint" hidden>로컬 시범용 고정 코드가 자동 입력되었습니다. 바로 로그인하세요.</p>
 <button type="submit" class="save">로그인</button>
 </form><button type="button" class="secondary" id="staffRetry" hidden>다시 확인</button>
 </section><div id="workArea" hidden>
 <nav class="tabs" aria-label="운영 화면"><button type="button" data-view="schedule" aria-pressed="true">레슨 시간표</button><button type="button" data-view="members" aria-pressed="false">회원·수강권</button><button id="staffAccessTab" type="button" data-view="staff-access" aria-pressed="false" hidden>직원 접속 관리</button><button id="importPreviewTab" type="button" data-view="import-preview" aria-pressed="false" hidden>이관 미리보기</button><button id="exportTab" type="button" data-view="attendance-export" aria-pressed="false" hidden>출결 내보내기</button><button id="renewalPreviewTab" type="button" data-view="renewal-preview" aria-pressed="false" hidden>표시 설정</button></nav>
 
-<section id="schedule"><div class="rowhead"><div><h2>레슨 시간표</h2><p>2026.12.14–12.18 · 등록된 시범 수업</p></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div>
+<section id="schedule" aria-labelledby="scheduleHeading"><div class="rowhead calendar-head"><div><p class="section-kicker">COURT SCHEDULE</p><h2 id="scheduleHeading">레슨 시간표</h2></div><div class="calendar-tools"><div id="calendarMode" class="calendar-modes" role="group" aria-label="시간표 보기"><button type="button" data-mode-view="day">하루 보기</button><button type="button" data-mode-view="week">주간 보기</button></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div></div>
+<div class="calendar-context"><div class="calendar-context-copy"><h3 id="calendarDate" aria-live="polite" aria-atomic="true"></h3><p id="sampleRange"></p></div><span class="sample-tag">가상 시간표</span></div>
 <div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
 <h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
 <p>주간 기본 시간표를 다음 주에 대입한 가상 일정입니다. 수업을 등록하거나 출결을 변경하지 않습니다.</p>
 <p id="weekPreviewStatus" role="status"></p><div id="weekPreviewRows"></div></div>
-<div id="dates" class="dates" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></section>
+<div id="weekBoard" class="week-board" hidden aria-label="주간 시간표"></div><div id="dayBoard"><div id="dates" class="dates" role="group" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></div></section>
 <section id="members" hidden aria-labelledby="membersHeading"><div class="rowhead"><div><h2 id="membersHeading">회원·수강권</h2><p id="memberScope" aria-live="polite">표시 범위를 불러오는 중입니다.</p></div></div>
 <section id="renewalDue" class="staff-panel" hidden aria-labelledby="renewalDueHeading">
 <h3 id="renewalDueHeading">재등록 예정 명단</h3><p>운영자 전용 가상 명단입니다. 전체 회원 검색과는 별개입니다.</p>
