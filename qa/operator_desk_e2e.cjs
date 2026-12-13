@@ -1,0 +1,34 @@
+const { chromium } = require('playwright'); const assert=require('assert'); const {spawn}=require('child_process');
+(async()=>{
+ const srv=spawn('python3',['server.py','--port','8799','--db','/tmp/ot-desk-'+Date.now()+'.sqlite3','--staff-demo','--quick-codes']);
+ await new Promise(r=>srv.stdout.on('data',d=>{if(String(d).includes('coach-b'))r();}));
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE});
+ const page=await (await browser.newContext({viewport:{width:1280,height:900}})).newPage();
+ const errs=[];page.on('pageerror',e=>errs.push(e.message));
+ await page.goto('http://127.0.0.1:8799/');
+ await page.selectOption('#staffRole','admin'); await page.click('#staffSignIn button[type=submit]');
+ await page.waitForSelector('#workArea:not([hidden])');
+ await page.waitForSelector('#opsSummary button');
+ const cards=await page.$$eval('#opsSummary button',bs=>bs.map(b=>b.textContent.trim()));
+ console.log('cards',cards);
+ await page.screenshot({path:(process.argv[2]||'/tmp')+'/desk_home_1280.png'});
+ await page.click('#opsSummary button[data-ops-filter="zero"]');
+ await page.waitForSelector('#members:not([hidden])');
+ const names=await page.$$eval('#memberList .member>div:first-child>strong',ns=>ns.map(n=>n.textContent));
+ console.log('zero filter',names); assert.deepStrictEqual(names,['가상회원 라온']);
+ assert.equal(await page.$eval('#memberFilters [aria-pressed=true]',b=>b.dataset.memberFilter),'zero');
+ await page.click('#memberFilters [data-member-filter="all"]');
+ await page.selectOption('#memberSort','remaining');
+ const sorted=await page.$$eval('#memberList .member>div:first-child>strong',ns=>ns.map(n=>n.textContent));
+ console.log('sorted',sorted); assert.equal(sorted[0],'가상회원 라온');
+ const head=await page.$eval('#memberTableHead',e=>getComputedStyle(e).display); assert.equal(head,'grid');
+ await page.screenshot({path:(process.argv[2]||'/tmp')+'/desk_members_1280.png',fullPage:true});
+ // coach must not see ops/filters
+ await page.click('#staffSignOut'); await page.waitForSelector('#staffSignIn:not([hidden])');
+ await page.selectOption('#staffRole','coach-a'); await page.click('#staffSignIn button[type=submit]');
+ await page.waitForSelector('#workArea:not([hidden])');
+ assert.ok(await page.$eval('#opsSummary',e=>e.hidden)); assert.ok(await page.$eval('#memberFilters',e=>e.hidden));
+ const hw=await page.$eval('#memberTableHead',e=>e.hidden); assert.ok(hw);
+ assert.deepStrictEqual(errs,[]);
+ console.log('DESK PASS'); await browser.close(); srv.kill();
+})().catch(e=>{console.error(e);process.exit(1);});

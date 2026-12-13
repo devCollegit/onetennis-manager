@@ -192,6 +192,35 @@ let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
 const wideQuery=typeof window!=="undefined"&&typeof window.matchMedia==="function"?window.matchMedia("(min-width: 850px)"):null;
 let calendarMode=wideQuery?.matches?"week":"day", calendarModeChosen=false;
+let memberFilter="all", memberSort="name";
+const MEMBER_FILTERS=[["all","전체"],["pending","출결 미기록"],["zero","잔여 0회"],["low","잔여 1회 이하"],["unpaid","결제 확인 필요"],["due","재등록 예정"],["coach-a","코치 A"],["coach-b","코치 B"]];
+function memberFacts(m){
+ const slots=state?.slots??[];
+ const pending=slots.reduce((n,s)=>n+s.members.filter(x=>x.id===m.id&&x.status==="pending").length,0);
+ const due=!!(dueData?.members??[]).some(x=>x.id===m.id)||(typeof m.nextRenewal==="string"&&m.nextRenewal<=DAYS.at(-1).date);
+ return {pending,due,zero:m.remaining===0,low:m.remaining<=1,unpaid:m.paid===false};
+}
+function memberMatchesFilter(m,f){
+ if(f==="all")return true;
+ if(f==="coach-a"||f==="coach-b")return m.coach===f;
+ return !!memberFacts(m)[f];
+}
+function sortMembers(list){
+ const by={name:(a,b)=>a.name.localeCompare(b.name,"ko"),remaining:(a,b)=>a.remaining-b.remaining||a.name.localeCompare(b.name,"ko"),
+  renewal:(a,b)=>String(a.nextRenewal||"9999").localeCompare(String(b.nextRenewal||"9999"))||a.name.localeCompare(b.name,"ko"),
+  coach:(a,b)=>a.coach.localeCompare(b.coach)||a.name.localeCompare(b.name,"ko")};
+ return list.slice().sort(by[memberSort]||by.name);
+}
+function renderOpsSummary(){
+ const box=$("opsSummary");if(!box)return;
+ const admin=!!state&&state.role==="admin";
+ box.hidden=!admin;if(!admin)return;
+ const members=state.members??[];
+ const counts={pending:0,zero:0,unpaid:0,due:0};
+ for(const m of members){const f=memberFacts(m);if(f.pending)counts.pending++;if(f.zero)counts.zero++;if(f.unpaid)counts.unpaid++;if(f.due)counts.due++;}
+ const items=[["pending","출결 미기록",counts.pending,"명"],["zero","잔여 0회",counts.zero,"명"],["unpaid","결제 확인 필요",counts.unpaid,"명"],["due","재등록 예정",counts.due,"명"]];
+ box.innerHTML='<p class="ops-title">운영 현황 <small>· 전체 회원 '+members.length+'명 · 누르면 회원 목록에서 필터됩니다</small></p><div class="ops-cards">'+items.map(([k,l,n,u])=>'<button type="button" data-ops-filter="'+k+'" class="'+(n?'alert':'')+'"><strong>'+n+'<small>'+u+'</small></strong><span>'+l+'</span></button>').join("")+'</div>';
+}
 // Follow rotation/resize until the user picks a view explicitly.
 wideQuery?.addEventListener?.("change",e=>{if(calendarModeChosen||busy)return;calendarMode=e.matches?"week":"day";render();});
 const drafts=new Map();
@@ -254,6 +283,7 @@ function showLocalStaff(){
 function lockStaff(message="",canSignIn=true){
  showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
+ memberFilter="all";memberSort="name";if($("memberSort"))$("memberSort").value="name";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
  if($("staffIdentity"))$("staffIdentity").textContent="";
  if($("staffCode"))$("staffCode").value="";
@@ -788,11 +818,20 @@ function renderMembers(){
  const query=$("memberSearch")?.value?.trim().toLocaleLowerCase("ko")||"";
  const scopeLabel=$("memberScope");
  if(scopeLabel)scopeLabel.textContent=!state?"표시 범위를 불러오는 중입니다.":state.role==="admin"?"운영자 체험 · 전체 회원 · 결제 여부 표시":(COACH[state.role]||"코치")+" 체험 · 담당 회원만 표시";
- const matches=(state?.members??[]).filter(m=>m.id===memberEdit?.id||m.id===assignmentEdit?.id||m.name.toLocaleLowerCase("ko").includes(query));
- $("memberList").innerHTML=!state?'<p class="empty">회원 목록을 불러오는 중입니다.</p>':!matches.length?'<p class="empty">'+(query?"검색에 맞는 회원이 없습니다.":"표시할 회원이 없습니다.")+'</p>':matches.map(m=>{
+ const admin=!!state&&state.role==="admin";
+ if($("memberSortWrap"))$("memberSortWrap").hidden=!admin;
+ if($("memberTableHead"))$("memberTableHead").hidden=!admin;
+ $("memberList")?.classList?.toggle("dense",admin);
+ if(!admin)memberFilter="all";
+ const filters=$("memberFilters");
+ if(filters){filters.hidden=!admin;if(admin)filters.innerHTML=MEMBER_FILTERS.map(([k,l])=>{const n=(state.members??[]).filter(m=>memberMatchesFilter(m,k)).length;return '<button type="button" data-member-filter="'+k+'" aria-pressed="'+(memberFilter===k)+'">'+l+' <b>'+n+'</b></button>';}).join("");}
+ const matches=sortMembers((state?.members??[]).filter(m=>m.id===memberEdit?.id||m.id===assignmentEdit?.id||(m.name.toLocaleLowerCase("ko").includes(query)&&memberMatchesFilter(m,memberFilter))));
+ if(scopeLabel&&admin)scopeLabel.textContent="운영자 체험 · 전체 회원 "+(state.members??[]).length+"명 중 "+matches.length+"명 표시 · 결제 여부 표시";
+ $("memberList").innerHTML=!state?'<p class="empty">회원 목록을 불러오는 중입니다.</p>':!matches.length?'<p class="empty">'+(query?"검색에 맞는 회원이 없습니다.":memberFilter!=="all"?"이 조건에 맞는 회원이 없습니다.":"표시할 회원이 없습니다.")+'</p>':matches.map(m=>{
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
-  return '<article class="member"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+'</p></div><div class="member-data"><span class="pill">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
+  const facts=memberFacts(m);
+  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em>':'')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
    (editing?'<form class="member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':
    '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p><button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(memberEdit||assignmentEdit?' disabled':'')+'>메모 수정</button></div>')+renderAssignment(m)+'</article>';
  }).join("");
@@ -807,6 +846,7 @@ function render(){
  const context=$("calendarDate");
  if(context&&context.textContent!==heading)context.textContent=heading;
  if($("sampleRange"))$("sampleRange").textContent=week?"시범 운영 기간 · 월~금":"시범 주간: "+range;
+ renderOpsSummary();
  if($("weekBoard"))$("weekBoard").hidden=!week;
  if($("dayBoard"))$("dayBoard").hidden=week;
  if($("calendarMode"))for(const b of $("calendarMode").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.modeView===calendarMode));
@@ -864,6 +904,9 @@ role.addEventListener("change",()=>{
 });
 const memberList=$("memberList");
 if($("memberSearch"))$("memberSearch").addEventListener("input",()=>{if(!busy)renderMembers();});
+$("memberSort")?.addEventListener("change",e=>{memberSort=e.target.value;if(!busy)renderMembers();});
+$("memberFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-member-filter]");if(!b||busy)return;memberFilter=b.dataset.memberFilter;renderMembers();});
+$("opsSummary")?.addEventListener("click",e=>{const b=e.target.closest("[data-ops-filter]");if(!b||busy)return;memberFilter=b.dataset.opsFilter;if($("memberSearch"))$("memberSearch").value="";switchView("members");$("memberFilters")?.querySelector("[aria-pressed=true]")?.focus();});
 if(memberList){
  memberList.addEventListener("click",e=>{
   if(busy)return;
