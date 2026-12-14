@@ -50,7 +50,7 @@ class ImportPreviewTest(unittest.TestCase):
         path = "/api/import-preview"
         status, report, _ = self.call(path, cookie=owner)
         self.assertEqual(200, status)
-        self.assertEqual({"source", "summary", "rows"}, set(report))
+        self.assertEqual({"source", "expectedFile", "summary", "rows"}, set(report))
         self.assertEqual("sample", report["source"])
         self.assertEqual({"valid": 2, "duplicate": 3, "invalid": 2}, report["summary"])
         rows = report["rows"]

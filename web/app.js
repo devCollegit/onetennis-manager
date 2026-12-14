@@ -505,7 +505,7 @@ function renderImportPreview(){
   status.textContent=importPhase==="loading"?"가상 CSV를 검사하는 중입니다.":"검사를 마치지 못했습니다. 다시 시도해 주세요.";
   rows.replaceChildren();return;
  }
- const {summary,rows:items,source,weekly,fileName,public:isPublic}=importData;
+ const {summary,rows:items,source,weekly,fileName,public:isPublic,expectedFile}=importData;
  const fileMode=source==="file";
  status.textContent=(fileMode?"시트 사본 "+(fileName||"")+(isPublic?" · 공개 체험판: 메모 비표시":"")+" · ":"")+"정상 "+summary.valid+"건 · "+(fileMode?"재등록 이력(같은 이름) ":"중복 ")+summary.duplicate+"건 · "+(fileMode?"확인 필요 ":"오류 ")+summary.invalid+"건"
   +(fileMode&&weekly?" · 주1회 "+weekly["1"]+" / 주2회 "+weekly["2"]+" / 주3회 "+weekly["3"]+(weekly.other?" / 쿠폰·미정 "+weekly.other:""):"");
@@ -528,6 +528,7 @@ function renderImportPreview(){
    return '<li class="import-preview-row" data-status="'+esc(row.status)+'"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+detail(row)+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
     (note?'<small>'+esc(note)+'</small>':'')+(fileMode&&row.note?'<small class="import-note">'+esc(row.note)+'</small>':'')+'</li>';
   }).join("")+'</ol>';
+ if(!fileMode&&expectedFile)rows.insertAdjacentHTML("afterbegin",'<p class="import-note-sample">내장 가상 샘플입니다. 가명 처리한 회원명단을 <code>'+esc(expectedFile)+'</code>에 두면(Render: Secret File <code>roster.csv</code>) 그 자료를 해석합니다.</p>');
 }
 $("importPreviewRun")?.addEventListener("click",async()=>{
  if(!canManageStaff()||view!=="import-preview"||busy||importPhase==="loading")return;

@@ -141,6 +141,10 @@ def get_renewal_preview(db, proposed_days, current_days=CURRENT_RENEWAL_DAYS):
     }
 
 
+# Render Secret File 기본 경로. 파일이 있으면 자동으로 읽고, 없으면 내장 샘플.
+DEFAULT_SECRET_ROSTER = "/etc/secrets/roster.csv"
+
+
 def read_import_file(path):
     raw = Path(path).read_bytes()
     for enc in ("utf-8-sig", "cp949"):
@@ -212,7 +216,8 @@ def get_import_preview(db, import_file=None, public=False):
             status = "duplicate"
         summary[status] += 1
         rows.append({"line": line, "id": member_id, "name": row["name"], "status": status, "issues": issues})
-    return {"source": "sample", "summary": summary, "rows": rows}
+    return {"source": "sample", "expectedFile": os.environ.get("ONETENNIS_IMPORT_FILE") or DEFAULT_SECRET_ROSTER,
+            "summary": summary, "rows": rows}
 
 
 def get_week_preview(db):
@@ -1071,7 +1076,7 @@ def main():
                         help="Hosted trial: public hostname (e.g. onetennis-demo.onrender.com). Binds 0.0.0.0, "
                              "accepts that Host/Origin over https, marks the cookie Secure. Synthetic data only.")
     parser.add_argument("--import-file", type=Path,
-                        default=(Path(os.environ["ONETENNIS_IMPORT_FILE"]) if os.environ.get("ONETENNIS_IMPORT_FILE") else None),
+                        default=Path(os.environ.get("ONETENNIS_IMPORT_FILE") or DEFAULT_SECRET_ROSTER),
                         help="With --staff-demo: a DE-IDENTIFIED roster CSV (회원NN·시간·재등록일·결제방식, no phone numbers) "
                              "to interpret in the import preview. Read-only. Also via ONETENNIS_IMPORT_FILE "
                              "(e.g. a Render Secret File); on a public host free-text notes are not served.")
@@ -1081,8 +1086,8 @@ def main():
     if args.import_file and not args.staff_demo:
         parser.error("--import-file requires --staff-demo")
     if args.import_file and not args.import_file.is_file():
-        if os.environ.get("ONETENNIS_IMPORT_FILE"):
-            print(f"ONETENNIS_IMPORT_FILE not found, using built-in sample: {args.import_file}", flush=True)
+        if str(args.import_file) == str(Path(os.environ.get("ONETENNIS_IMPORT_FILE") or DEFAULT_SECRET_ROSTER)):
+            print(f"이관 미리보기 파일 없음 → 내장 가상 샘플 사용: {args.import_file}", flush=True)
             args.import_file = None
         else:
             parser.error(f"--import-file not found: {args.import_file}")
