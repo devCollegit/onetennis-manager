@@ -254,3 +254,33 @@ body.working .hero{display:none}
 .dash-week button span{font-size:.78rem;color:var(--muted)}.dash-week button strong{font-size:1.25rem;line-height:1.1;color:var(--green)}.dash-week button small{font-size:.68rem;color:var(--muted);text-align:center;line-height:1.25;white-space:nowrap}
 .dash-week button[aria-current="date"]{background:#2739ae;border-color:#2739ae;color:#fff}.dash-week button[aria-current="date"] span,.dash-week button[aria-current="date"] strong,.dash-week button[aria-current="date"] small{color:#fff}
 @media(max-width:460px){.dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:.65rem}.dash-kpis button{min-height:68px;padding:.6rem .7rem}.dash-kpis button strong{font-size:1.45rem}.dash-card{padding:.85rem}.dash-lesson{grid-template-columns:auto 1fr}.dash-lesson em{grid-column:1/-1}}
+/* 레슨 시간표 컴팩트: 수업 하나 = 한 줄 머리글 + 회원당 한 줄. 스크롤 없이 하루 인원을 훑어보기 위함 */
+#slots{display:grid;gap:8px}
+.slot{padding:10px 12px 8px;border-radius:12px;box-shadow:none}
+.slot-head{margin-bottom:2px;gap:8px}
+.slot-head h3{font-size:.98rem;line-height:1.3;margin:0}
+.slot-head p{font-size:.78rem;margin:0}
+.slot-head .pill{padding:.15rem .5rem;font-size:.72rem}
+.person{grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px 10px;padding:6px 0 0;margin-top:6px}
+.person>div:first-child{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;min-width:0}
+.person>div:first-child strong{font-size:.95rem}
+.person>div:first-child p{margin:0;font-size:.8rem;color:var(--muted)}
+.person .draft-note:empty{display:none}
+.person .draft-note{flex-basis:100%;font-size:.75rem}
+.person select{min-height:38px;padding:.3rem .5rem;font-size:.88rem}
+.person label{min-height:38px;font-size:.85rem;gap:.3rem;white-space:nowrap}
+.person .save{min-height:38px;padding:.3rem .8rem;font-size:.88rem}
+@media(max-width:690px){
+ .person{grid-template-columns:minmax(0,1fr) auto auto}
+ .person>div:first-child{grid-column:1/-1}
+ .person select{grid-column:1/2}
+ .person label{grid-column:2/3}
+ .person .save{grid-column:3/4;width:auto}
+}
+/* 주간 보기 컴팩트 */
+.week-day{padding:6px;gap:4px}
+.week-day h3{padding:.25rem .15rem .35rem}
+.week-lesson{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:.5rem;row-gap:0;padding:.35rem .5rem;border-radius:7px;min-height:38px;align-items:baseline}
+.week-lesson strong{grid-row:1/3;font-size:.88rem;align-self:start}
+.week-lesson .week-names{font-size:.86rem;font-weight:700;line-height:1.3}
+.week-lesson small{font-size:.74rem}

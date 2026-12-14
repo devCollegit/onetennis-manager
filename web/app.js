@@ -954,7 +954,10 @@ function render(){
   return '<section class="week-day"><h3><span>'+d.label+'</span> '+dateParts(d.date).day+'일 <small>'+lessons.length+'건</small></h3>'+
    (lessons.length?lessons.map(s=>{
     const pending=s.members.filter(m=>m.status==="pending").length;
-    return '<button type="button" class="week-lesson" data-slot-open="'+esc(s.id)+'" data-date="'+d.date+'"><strong>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+'</strong><span>'+esc(s.title)+'</span><small>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</small><small>회원 '+s.members.length+'명 · '+(pending?'미기록 '+pending+'명':'출결 완료')+'</small></button>';
+    // 컴팩트: 시각 + 회원 이름을 바로 보여 준다. 제목·코트·코치는 하루 보기에서 확인.
+    const names=s.members.map(m=>esc(m.name)).join(", ")||"등록 회원 없음";
+    const meta=s.members.length+'명'+(pending?' · 미기록 '+pending:' · 완료')+(s.duration!==20?' · '+s.duration+'분':'');
+    return '<button type="button" class="week-lesson" data-slot-open="'+esc(s.id)+'" data-date="'+d.date+'" title="'+esc(s.title)+' · '+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'"><strong>'+esc(s.time)+'</strong><span class="week-names">'+names+'</span><small>'+meta+'</small></button>';
    }).join(""):'<p class="week-empty">수업 없음</p>')+'</section>';
  }).join("");
  $("dates").innerHTML=DAYS.map(d=>{
