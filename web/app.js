@@ -315,7 +315,7 @@ async function request(kind,body){
   if(!res.ok){const err=new Error(data.error||"저장하지 못했습니다.");err.status=res.status;throw err;}
   return data;
 }
-function show(id,visible){const node=$(id);if(node)node.hidden=!visible;if(id==="workArea"&&typeof document!=="undefined")document.body?.classList?.toggle("working",!!visible);}
+function show(id,visible){const node=$(id);if(node)node.hidden=!visible;if(id==="workArea"){const nav=$("mainTabs");if(nav)nav.hidden=!visible;if(typeof document!=="undefined")document.body?.classList?.toggle("working",!!visible);}}
 function showLocalStaff(){
  staffMode=true;show("demoRole",false);
  const banner=$("demoNote");

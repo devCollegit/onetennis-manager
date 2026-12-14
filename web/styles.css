@@ -224,13 +224,25 @@ div.member-note{display:block;border-top:0;margin-top:0;padding-top:0}
 .pass-line{margin:2px 0 0;font-size:13px;color:#5b6475}
 
 /* Signed-in desk: keep the brand strip, give the space back to the work area. */
-body.working .hero{min-height:0;padding-block:18px;border-radius:16px}
-body.working .hero h1{font-size:clamp(1.5rem,2.6vw,2rem);margin-bottom:.2rem;line-height:1.1}
-body.working .hero h1 br{display:none}
-body.working .hero .hero-description,body.working .court-caption{display:none}
-body.working .hero .overline{margin-bottom:.35rem}
-body.working .hero .court-art{height:190%;top:-45%}
-@media(max-width:620px){body.working .hero{display:none}}
+body.working .hero{display:none}
+#mainTabs{position:sticky;top:0;z-index:4;width:100%;margin:14px 0 18px;padding:5px;background:#e9ecf6e6;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #d8dcea;border-radius:13px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
+#mainTabs::-webkit-scrollbar{display:none}
+#mainTabs button{flex:0 0 auto}
+@media(min-width:900px){#mainTabs{width:fit-content;flex-wrap:wrap}}
+@media(max-width:620px){#mainTabs{margin:10px 0 12px;top:env(safe-area-inset-top,0)}.calendar-context{top:calc(env(safe-area-inset-top,0) + 66px)}}
+@media(max-width:390px){#mainTabs{flex-wrap:nowrap;gap:.2rem}}
 
 /* Sign-in gate sits centered under the hero on wide screens. */
 #staffGate{margin-inline:auto}
+
+/* Operator summary: a dark desk strip so the day's numbers read first. */
+.ops-summary{margin:.2rem 0 1.1rem;padding:.95rem 1rem 1rem;background:#18233e;border-radius:15px;box-shadow:0 6px 18px #1e264820}
+.ops-summary .ops-title{color:#fff;font-size:1.02rem;margin-bottom:.65rem}.ops-summary .ops-title small{color:#c4cbe6}
+.ops-cards{gap:.55rem}
+.ops-cards button{border:1px solid #ffffff22;background:#ffffff14;color:#fff;min-height:78px;padding:.75rem .9rem;border-radius:12px}
+.ops-cards button strong{color:#fff;font-size:1.7rem}.ops-cards button strong small{color:#c4cbe6}
+.ops-cards button span{color:#dfe4f7}
+.ops-cards button.alert{background:#dfff68;border-color:#dfff68;color:#171d28}
+.ops-cards button.alert strong,.ops-cards button.alert strong small,.ops-cards button.alert span{color:#171d28}
+.ops-cards button:hover{border-color:#fff;transform:translateY(-1px)}
+@media(max-width:460px){.ops-summary{padding:.8rem .75rem .85rem}.ops-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-cards button{min-height:70px;padding:.6rem .7rem}.ops-cards button strong{font-size:1.45rem}}
