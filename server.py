@@ -151,11 +151,25 @@ def read_import_file(path):
     raise ValueError("이관 파일 인코딩을 읽지 못했습니다(UTF-8 또는 CP949).")
 
 
-def get_import_preview(db, import_file=None):
-    """import_file이 있으면 원장 시트(가명 사본) 표기를 해석하고, 없으면 내장 가상 샘플을 검사한다."""
+def looks_identified(path):
+    """전화번호 꼴이 남아 있으면 가명 처리 전 파일로 보고 거부한다."""
+    try:
+        text = read_import_file(path)
+    except (OSError, ValueError):
+        return False
+    return bool(re.search(r"01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}|(?<!\d)1[016789]\d{7,8}(?!\d)", text))
+
+
+def get_import_preview(db, import_file=None, public=False):
+    """import_file이 있으면 원장 시트(가명 사본) 표기를 해석하고, 없으면 내장 가상 샘플을 검사한다.
+    public(공개 호스트)이면 자유 메모(특이사항·비고)와 파일 이름은 내보내지 않는다."""
     if import_file:
         result = roster_preview(read_import_file(import_file))
-        result["fileName"] = Path(import_file).name
+        result["fileName"] = "가명 사본 (Secret File)" if public else Path(import_file).name
+        result["public"] = public
+        if public:
+            for row in result["rows"]:
+                row["note"] = ""
         return result
     reader = csv.DictReader(io.StringIO(IMPORT_SAMPLE))
     source = [(reader.line_num, {k: v.strip() for k, v in row.items()}) for row in reader]
@@ -958,7 +972,7 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None, import_
                     if self.get_role(parsed.query) != "admin":
                         raise ApiError(403, "운영자만 시트 이관을 미리 볼 수 있습니다.")
                     try:
-                        self.json_reply(200, get_import_preview(db, import_file))
+                        self.json_reply(200, get_import_preview(db, import_file, public=bool(public_host)))
                     except (OSError, ValueError) as exc:
                         raise ApiError(500, f"이관 파일을 읽지 못했습니다: {exc}") from exc
                     return
@@ -1056,18 +1070,24 @@ def main():
                                  or None),
                         help="Hosted trial: public hostname (e.g. onetennis-demo.onrender.com). Binds 0.0.0.0, "
                              "accepts that Host/Origin over https, marks the cookie Secure. Synthetic data only.")
-    parser.add_argument("--import-file", type=Path, default=None,
-                        help="Local only, with --staff-demo: a de-identified roster CSV (이름·시간·재등록일·결제방식) to "
-                             "interpret in the import preview. Read-only; never with --public-host.")
+    parser.add_argument("--import-file", type=Path,
+                        default=(Path(os.environ["ONETENNIS_IMPORT_FILE"]) if os.environ.get("ONETENNIS_IMPORT_FILE") else None),
+                        help="With --staff-demo: a DE-IDENTIFIED roster CSV (회원NN·시간·재등록일·결제방식, no phone numbers) "
+                             "to interpret in the import preview. Read-only. Also via ONETENNIS_IMPORT_FILE "
+                             "(e.g. a Render Secret File); on a public host free-text notes are not served.")
     args = parser.parse_args()
     if args.quick_codes and not args.staff_demo:
         parser.error("--quick-codes requires --staff-demo")
     if args.import_file and not args.staff_demo:
         parser.error("--import-file requires --staff-demo")
-    if args.import_file and (args.public_host or os.environ.get("RENDER_EXTERNAL_HOSTNAME")):
-        parser.error("--import-file is for the local rehearsal only, not a public host")
     if args.import_file and not args.import_file.is_file():
-        parser.error(f"--import-file not found: {args.import_file}")
+        if os.environ.get("ONETENNIS_IMPORT_FILE"):
+            print(f"ONETENNIS_IMPORT_FILE not found, using built-in sample: {args.import_file}", flush=True)
+            args.import_file = None
+        else:
+            parser.error(f"--import-file not found: {args.import_file}")
+    if args.import_file and looks_identified(args.import_file):
+        parser.error("--import-file refused: it looks like it still contains phone numbers (run 마스킹.py first)")
     initialize(args.db)
     staff_demo = StaffDemo(quick_codes=args.quick_codes) if args.staff_demo else None
     args.public_host = ((args.public_host or "").strip() or os.environ.get("ONETENNIS_PUBLIC_HOST")

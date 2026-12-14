@@ -8,3 +8,7 @@ services:
     envVars:
       - key: ONETENNIS_PUBLIC_HOST
         value: onetennis-demo.onrender.com
+      # Render 대시보드 > Environment > Secret Files 에 가명 CSV를 roster.csv 로 올리면 /etc/secrets/roster.csv 에 마운트됨.
+      # 파일이 없으면 내장 가상 샘플로 동작한다. 실명·전화번호가 든 원본은 올리지 않는다.
+      - key: ONETENNIS_IMPORT_FILE
+        value: /etc/secrets/roster.csv

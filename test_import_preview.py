@@ -12,14 +12,15 @@ from server import SESSION_COOKIE, StaffDemo, initialize, make_handler
 
 
 class ImportPreviewTest(unittest.TestCase):
-    def start(self, enabled=True, import_file=None):
+    def start(self, enabled=True, import_file=None, public_host=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = Path(temp.name) / "demo.sqlite3"
         initialize(self.db)
         self.staff = StaffDemo()
         server = ThreadingHTTPServer(("127.0.0.1", 0),
-            make_handler(self.db, staff_demo=self.staff if enabled else None, import_file=import_file))
+            make_handler(self.db, staff_demo=self.staff if enabled else None, import_file=import_file,
+                         public_host=public_host))
         self.addCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -77,8 +78,6 @@ class ImportPreviewTest(unittest.TestCase):
         self.assertEqual(404, self.call("/api/import-preview?role=admin", {})[0])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
     ROSTER = (
         "....,이름,시간,연락처,재등록일,결제방식,특이사항,,비고\n"
@@ -131,3 +130,31 @@ if __name__ == "__main__":
         self.assertEqual(500, status)
         self.assertIn("이관 파일", body["error"])
 
+    def test_public_host_hides_notes_and_file_name(self):
+        import tempfile as _tf
+        with _tf.NamedTemporaryFile("w", suffix=".csv", encoding="utf-8-sig", delete=False) as fh:
+            fh.write(self.ROSTER)
+        self.addCleanup(Path(fh.name).unlink)
+        self.start(import_file=fh.name, public_host="127.0.0.1")
+        owner = self.login("admin")
+        status, report, _ = self.call("/api/import-preview", cookie=owner)
+        self.assertEqual(200, status)
+        self.assertTrue(report["public"])
+        self.assertNotIn(Path(fh.name).name, json.dumps(report))
+        self.assertEqual("", report["rows"][1]["note"])
+        self.assertNotIn("휴가", json.dumps(report, ensure_ascii=False))
+        self.assertEqual({"valid": 3, "duplicate": 2, "invalid": 1}, report["summary"])
+
+    def test_looks_identified_detects_phone_numbers(self):
+        from server import looks_identified
+        import tempfile as _tf
+        for text, expect in ((self.ROSTER, False), (self.ROSTER.replace("010-****-****", "010-1234-5678"), True),
+                             (self.ROSTER.replace("010-****-****", "1012345678"), True)):
+            with _tf.NamedTemporaryFile("w", suffix=".csv", encoding="utf-8-sig", delete=False) as fh:
+                fh.write(text)
+            self.addCleanup(Path(fh.name).unlink)
+            self.assertEqual(expect, looks_identified(fh.name), text[:60])
+
+
+if __name__ == "__main__":
+    unittest.main()
