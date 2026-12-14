@@ -4,6 +4,11 @@ const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel
 const DEDUCT_DEFAULT={pending:false,present:true,absent:false,member_cancel:false,coach_cancel:false,makeup:true};
 const DEDUCT_POLICY_NOTE="차감 기본값(원장 기준): 출석·보강은 1회 차감, 결석·취소는 차감 없음. 예외는 저장 전 체크를 바꾸세요.";
 const COACH={"coach-a":"코치 A","coach-b":"코치 B",admin:"운영자"};
+function applyCoachLabels(labels){
+ if(!labels)return;
+ for(const [k,v] of Object.entries(labels)){if(Object.hasOwn(COACH,k)&&typeof v==="string"&&v)COACH[k]=v;}
+ for(const o of document.querySelectorAll("#staffRole option, #role option")){if(COACH[o.value])o.textContent=COACH[o.value];}
+}
 const DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
 function dateParts(iso){const [year,month,day]=iso.split("-").map(Number);return {year,month,day};}
 function fullDate(iso,label){const {year,month,day}=dateParts(iso);return year+"년 "+month+"월 "+day+"일 "+label+"요일";}
@@ -325,7 +330,7 @@ function lockStaff(message="",canSignIn=true){
 }
 function acceptStaff(data){
  if(!data||!Object.hasOwn(COACH,data.role)||!Array.isArray(data.slots)||!Array.isArray(data.members))throw new Error("직원 화면을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
- showLocalStaff();state=data;role.value=data.role;
+ showLocalStaff();state=data;applyCoachLabels(data.coachLabels);role.value=data.role;
  if($("staffIdentity"))$("staffIdentity").textContent=COACH[data.role]+" 체험 로그인";
  show("workArea",true);show("staffBar",true);show("staffGate",false);show("staffRetry",false);
  clear();switchView(restoreView());
@@ -344,6 +349,7 @@ async function checkStaff(){
   }else if(res.status===401){
    let body=null;try{body=await res.json();}catch{}
    quickCodes=body&&body.quickCodes&&typeof body.quickCodes==="object"?body.quickCodes:null;
+   applyCoachLabels(body&&body.coachLabels);
    lockStaff();
   }
   else if(res.ok)acceptStaff(await res.json());

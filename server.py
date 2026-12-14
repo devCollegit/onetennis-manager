@@ -334,6 +334,16 @@ def validate_role(role):
     return role
 
 
+def coach_labels(db_or_conn):
+    """시범 이관이 남긴 코치 표시 이름({"coach-a": "이승헌 프로"}). 없으면 None."""
+    if isinstance(db_or_conn, sqlite3.Connection):
+        row = db_or_conn.execute("SELECT value FROM metadata WHERE key='coach_labels'").fetchone()
+    else:
+        with closing(sqlite3.connect(db_or_conn)) as conn:
+            row = conn.execute("SELECT value FROM metadata WHERE key='coach_labels'").fetchone()
+    return json.loads(row[0]) if row else None
+
+
 def make_state(conn, role, *, include_assignment=False):
     show_assignment = include_assignment and role == "admin"
     member_filter = "" if role == "admin" else " WHERE coach = ?"
@@ -369,6 +379,9 @@ def make_state(conn, role, *, include_assignment=False):
         ]
         slots.append(slot)
     state = {"role": role, "slots": slots, "members": members}
+    labels = coach_labels(conn)
+    if labels:
+        state["coachLabels"] = labels
     if role == "admin":
         state["history"] = [
             {
@@ -1043,9 +1056,12 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None, import_
                 self.json_reply(200, reply)
             except ApiError as error:
                 body = {"error": str(error)}
-                if (error.status == 401 and staff_demo is not None and staff_demo.quick_codes
-                        and method == "GET" and parsed.path == "/api/session"):
-                    body["quickCodes"] = staff_demo.published_codes()["codes"]
+                if error.status == 401 and staff_demo is not None and method == "GET" and parsed.path == "/api/session":
+                    if staff_demo.quick_codes:
+                        body["quickCodes"] = staff_demo.published_codes()["codes"]
+                    labels = coach_labels(db)
+                    if labels:
+                        body["coachLabels"] = labels
                 self.json_reply(error.status, body)
             except sqlite3.Error as error:
                 self.log_error("Database failure: %s", type(error).__name__)

@@ -191,6 +191,9 @@ class ImportPreviewTest(unittest.TestCase):
             self.assertEqual(["목 10:20 레슨", "수 18:40 레슨", "월 18:40 레슨", "화 10:20 레슨"], titles)
             for r in rows.values():
                 self.assertNotRegex(r["lesson_note"] or "", r"01[016-9]|\d{3,4}-\d{4}")
+        from server import coach_labels, get_state
+        self.assertEqual({"coach-a": "이승헌 프로"}, coach_labels(db))
+        self.assertEqual("이승헌 프로", get_state(db, "coach-a")["coachLabels"]["coach-a"])
         again = seed_roster(db, self.ROSTER)
         self.assertTrue(again["skipped"])
         self.assertTrue(again["same"])

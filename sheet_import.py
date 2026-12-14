@@ -197,12 +197,15 @@ def roster_preview(text):
 #       잔여 횟수는 시트에 없으므로 전체 횟수로 두고 메모에 '잔여 미확인' 표시.
 # ---------------------------------------------------------------------------
 import hashlib
+import json
 import sqlite3
 
 WEEK_DATES = {"월": "2026-12-14", "화": "2026-12-15", "수": "2026-12-16", "목": "2026-12-17", "금": "2026-12-18"}
 PASS_PER_WEEKLY, PASS_WINDOW_DAYS, LESSON_MINUTES = 4, 35, 20
 # 시트는 2022년부터의 누적 기록이라, 수강권 2회분(70일) 안에 재등록한 회원만 이번 주 수업에 올린다.
 ACTIVE_SINCE = "2026-10-05"
+# 시트 주인(담당 프로) 표시 이름. 회원 이름과 달리 원장이 밝힌 직원 이름이라 화면에 그대로 쓴다.
+SEED_COACH_LABELS = {"coach-a": "이승헌 프로"}
 
 
 def roster_members(text):
@@ -280,6 +283,8 @@ def seed_roster(db, text, coach="coach-a"):
                 conn.executemany("INSERT INTO attendance(slot_id, member_id) VALUES (?,?)",
                                  [(slot_id, mid) for mid in ids])
             conn.execute("INSERT INTO metadata VALUES ('roster_seed', ?)", (digest,))
+            conn.execute("INSERT OR REPLACE INTO metadata VALUES ('coach_labels', ?)",
+                         (json.dumps(SEED_COACH_LABELS, ensure_ascii=False),))
             return {"skipped": False, "members": len(members),
                     "active": sum(1 for m in members if (m["renewal"] or m["start"] or "") >= ACTIVE_SINCE),
                     "slots": len(slot_groups),
