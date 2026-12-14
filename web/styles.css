@@ -231,3 +231,6 @@ body.working .hero .hero-description,body.working .court-caption{display:none}
 body.working .hero .overline{margin-bottom:.35rem}
 body.working .hero .court-art{height:190%;top:-45%}
 @media(max-width:620px){body.working .hero{display:none}}
+
+/* Sign-in gate sits centered under the hero on wide screens. */
+#staffGate{margin-inline:auto}
