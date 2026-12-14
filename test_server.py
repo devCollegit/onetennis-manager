@@ -228,7 +228,7 @@ class DemoTest(unittest.TestCase):
     def test_member_note_migrates_legacy_db_once_without_reseeding(self):
         path = self.path.with_name("old.db")
         old = SCHEMA.replace(",\n    lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120)", "")
-        old = old.replace(",\n    weekly INTEGER NOT NULL DEFAULT 1 CHECK(weekly BETWEEN 1 AND 3),\n    pass_start TEXT NOT NULL DEFAULT ''", "")
+        old = old.replace(",\n    weekly INTEGER NOT NULL DEFAULT 1 CHECK(weekly BETWEEN 1 AND 3),\n    pass_start TEXT NOT NULL DEFAULT '',\n    lesson_minutes INTEGER NOT NULL DEFAULT 20 CHECK(lesson_minutes IN (20, 30, 40))", "")
         self.assertNotIn("weekly", old)
         with closing(connect(path)) as conn, conn:
             conn.executescript(old)
@@ -242,8 +242,8 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(("old1", 7, "발리 연습", True),
                          tuple(member[k] for k in ("id", "remaining", "lessonNote", "paid")))
         # 수강권 열은 기본값(주1회, 시작일 없음)으로 채워지고 기한은 비어 있다.
-        self.assertEqual((1, 4, None, None),
-                         tuple(member[k] for k in ("weekly", "passSize", "passStart", "passDeadline")))
+        self.assertEqual((1, 4, 20, None, None),
+                         tuple(member[k] for k in ("weekly", "passSize", "lessonMinutes", "passStart", "passDeadline")))
 
     def test_concurrent_repeated_saves_charge_once(self):
         with ThreadPoolExecutor(max_workers=8) as pool:

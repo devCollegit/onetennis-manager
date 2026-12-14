@@ -31,7 +31,8 @@ function seed(){ return {
       "nextRenewal": "2026-12-28",
       "paid": true,
       "weekly": 1,
-      "passStart": "2026-11-23"
+      "passStart": "2026-11-23",
+      "lessonMinutes": 40
     },
     {
       "id": "m2",
@@ -41,7 +42,8 @@ function seed(){ return {
       "nextRenewal": "2026-12-18",
       "paid": false,
       "weekly": 2,
-      "passStart": "2026-11-13"
+      "passStart": "2026-11-13",
+      "lessonMinutes": 30
     },
     {
       "id": "m3",
@@ -51,7 +53,8 @@ function seed(){ return {
       "nextRenewal": "2027-01-05",
       "paid": true,
       "weekly": 2,
-      "passStart": "2026-12-01"
+      "passStart": "2026-12-01",
+      "lessonMinutes": 20
     },
     {
       "id": "m4",
@@ -61,7 +64,8 @@ function seed(){ return {
       "nextRenewal": "2026-12-18",
       "paid": false,
       "weekly": 1,
-      "passStart": "2026-11-02"
+      "passStart": "2026-11-02",
+      "lessonMinutes": 20
     },
     {
       "id": "m5",
@@ -71,7 +75,8 @@ function seed(){ return {
       "nextRenewal": "2026-12-21",
       "paid": true,
       "weekly": 3,
-      "passStart": "2026-11-16"
+      "passStart": "2026-11-16",
+      "lessonMinutes": 20
     }
   ],
   "slots": [
@@ -197,21 +202,25 @@ function applyMemberNote(data,role,{memberId,lessonNote,expected}){
 }
 // 원장 답변(2026-12-14): 주1회=4회, 주2회=8회, 주3회=12회. 소진 기간 5주는 안내만(잘 지켜지지 않음).
 const PASS_PER_WEEKLY=4, PASS_WINDOW_DAYS=35;
+// 김수현 전달: 주1회 20·30·40분, 주2회 20·30분, 주3회 20분. 선택지는 모두 열어 두고 안내만 함.
+const LESSON_MINUTES=[20,30,40];
 function addDays(iso,days){const d=new Date(iso+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 const validISODate=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&addDays(v,0)===v;
 function passInfo(m){
   const weekly=[1,2,3].includes(m.weekly)?m.weekly:1, start=typeof m.passStart==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(m.passStart)?m.passStart:null;
-  return {weekly,size:weekly*PASS_PER_WEEKLY,start,deadline:start?addDays(start,PASS_WINDOW_DAYS):null};
+  const minutes=LESSON_MINUTES.includes(m.lessonMinutes)?m.lessonMinutes:20;
+  return {weekly,minutes,size:weekly*PASS_PER_WEEKLY,start,deadline:start?addDays(start,PASS_WINDOW_DAYS):null};
 }
-function applyMemberPass(data,role,{memberId,startDate,weekly,added,paid}){
+function applyMemberPass(data,role,{memberId,startDate,weekly,minutes,added,paid}){
   if(role!=="admin")throw new Error("운영자만 수강권을 시작할 수 있습니다.");
   const member=data.members.find(m=>m.id===memberId);
   if(!member)throw new Error("가상 회원을 찾을 수 없습니다.");
   if(!validISODate(startDate))throw new Error("시작일을 YYYY-MM-DD 형식으로 입력해 주세요.");
   if(![1,2,3].includes(weekly))throw new Error("주당 횟수는 1~3회 중에서 고르세요.");
+  if(!LESSON_MINUTES.includes(minutes))throw new Error("레슨 시간은 20·30·40분 중에서 고르세요.");
   if(!Number.isInteger(added)||added<0||added>3*PASS_PER_WEEKLY)throw new Error("추가 횟수는 0~"+(3*PASS_PER_WEEKLY)+"회 사이여야 합니다.");
   if(typeof paid!=="boolean")throw new Error("결제 여부를 확인해 주세요.");
-  member.remaining+=added; member.weekly=weekly; member.passStart=startDate; member.paid=paid; member.nextRenewal=addDays(startDate,PASS_WINDOW_DAYS);
+  member.remaining+=added; member.weekly=weekly; member.lessonMinutes=minutes; member.passStart=startDate; member.paid=paid; member.nextRenewal=addDays(startDate,PASS_WINDOW_DAYS);
   return scope(data,role);
 }
 if(typeof module!=="undefined"&&module.exports){module.exports={seed,scope,applyAttendance,applyMemberNote,applyMemberPass,passInfo,normalizeLessonNote,endTime,daySlots,fullDate,dateRange};}
@@ -508,7 +517,7 @@ function renderImportPreview(){
  const {summary,rows:items}=importData;
  status.textContent="정상 "+summary.valid+"건 · 중복 "+summary.duplicate+"건 · 오류 "+summary.invalid+"건";
  const labels={valid:"정상",duplicate:"중복",invalid:"오류"};
- const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",weekly:"주당 횟수는 1·2·3 중 하나(→4/8/12회권)",start_date:"레슨 시작일 형식 또는 날짜 오류(YYYY-MM-DD)",remaining:"잔여 횟수는 0 이상의 정수여야 함",paid:"결제 안내 여부는 Y 또는 N",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
+ const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",weekly:"주당 횟수는 1·2·3 중 하나(→4/8/12회권)",minutes:"레슨 시간은 20·30·40분 중 하나",start_date:"레슨 시작일 형식 또는 날짜 오류(YYYY-MM-DD)",remaining:"잔여 횟수는 0 이상의 정수여야 함",paid:"결제 안내 여부는 Y 또는 N",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
  rows.innerHTML='<ol class="week-preview-list">'+items.map(row=>{
    const note=row.issues.map(k=>issues[k]||"확인이 필요한 값").join(" · ");
    return '<li class="import-preview-row"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+esc(row.id||"회원 번호 없음")+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
@@ -864,7 +873,7 @@ function renderMembers(){
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
   const facts=memberFacts(m), pass=passInfo(m), overdue=!!pass.deadline&&pass.deadline<DAYS[0].date;
-  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em>':'')+'</p><p class="pass-line">주'+pass.weekly+'회 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
+  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em>':'')+'</p><p class="pass-line">주'+pass.weekly+'회 '+pass.minutes+'분 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
    (editing?'<form class="member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':
    '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p><button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(memberEdit||assignmentEdit||passEdit?' disabled':'')+'>메모 수정</button></div>')+renderPass(m)+renderAssignment(m)+'</article>';
  }).join("");
@@ -876,6 +885,7 @@ function renderPass(m){
  return '<form class="member-pass" data-member-pass="'+esc(m.id)+'"><p><strong>새 수강권 시작</strong> <span>현재 잔여 '+esc(m.remaining)+'회에 더합니다. 재등록 결제는 1회차에 확인합니다.</span></p>'+
   '<label for="'+id+'-start">시작일(1회차)</label><input id="'+id+'-start" name="startDate" type="date" value="'+esc(e.startDate)+'" required>'+
   '<label for="'+id+'-weekly">주당 횟수</label><select id="'+id+'-weekly" name="weekly">'+[1,2,3].map(n=>'<option value="'+n+'"'+(e.weekly===n?' selected':'')+'>주'+n+'회 → '+(n*PASS_PER_WEEKLY)+'회권</option>').join("")+'</select>'+
+  '<label for="'+id+'-minutes">레슨 시간</label><select id="'+id+'-minutes" name="minutes">'+LESSON_MINUTES.map(n=>'<option value="'+n+'"'+(e.minutes===n?' selected':'')+'>'+n+'분</option>').join("")+'</select>'+
   '<label for="'+id+'-added">추가 횟수</label><input id="'+id+'-added" name="added" type="number" min="0" max="'+(3*PASS_PER_WEEKLY)+'" inputmode="numeric" value="'+esc(e.added)+'" required>'+
   '<label for="'+id+'-paid" class="check"><input id="'+id+'-paid" name="paid" type="checkbox"'+(e.paid?' checked':'')+'> 결제 확인함</label>'+
   '<small>저장 후 잔여 '+esc(m.remaining+(Number.isInteger(e.added)?e.added:0))+'회 · 5주 기한 '+esc(/^\d{4}-\d{2}-\d{2}$/.test(e.startDate)?addDays(e.startDate,PASS_WINDOW_DAYS):"—")+'</small>'+
@@ -968,8 +978,8 @@ if(memberList){
    if(passBtn.dataset.editPass==="cancel"&&passEdit){passEdit=null;clear();renderMembers();return;}
    const m=state.members.find(m=>m.id===passBtn.dataset.member);
    if(passBtn.dataset.editPass!=="open"||!m||memberEdit||assignmentEdit||passEdit)return;
-   const w=passInfo(m).weekly;
-   passEdit={id:m.id,startDate:DAYS[0].date,weekly:w,added:w*PASS_PER_WEEKLY,paid:false};clear();renderMembers();$("member-pass-"+m.id+"-start")?.focus();return;
+   const info=passInfo(m);
+   passEdit={id:m.id,startDate:DAYS[0].date,weekly:info.weekly,minutes:info.minutes,added:info.weekly*PASS_PER_WEEKLY,paid:false};clear();renderMembers();$("member-pass-"+m.id+"-start")?.focus();return;
   }
   const button=e.target.closest("[data-edit-note]");if(!button)return;
   if(button.dataset.editNote==="cancel"&&memberEdit){
@@ -985,6 +995,7 @@ if(memberList){
   const el=e.target;
   if(el.name==="startDate")passEdit.startDate=el.value;
   else if(el.name==="weekly"){passEdit.weekly=Number(el.value);passEdit.added=passEdit.weekly*PASS_PER_WEEKLY;f.elements.added.value=passEdit.added;}
+  else if(el.name==="minutes")passEdit.minutes=Number(el.value);
   else if(el.name==="added")passEdit.added=el.value===""?NaN:Number(el.value);
   else if(el.name==="paid")passEdit.paid=!!el.checked;
   const hint=f.querySelector("small");const m=state?.members.find(m=>m.id===passEdit.id);
@@ -1008,11 +1019,11 @@ if(memberList){
    e.preventDefault();
    if(busy||state?.role!=="admin"||passEdit?.id!==passForm.dataset.memberPass)return;
    const m=state.members.find(m=>m.id===passEdit.id);if(!m)return;
-   const body={memberId:m.id,startDate:passForm.elements.startDate.value,weekly:Number(passForm.elements.weekly.value),added:Number(passForm.elements.added.value),paid:!!passForm.elements.paid.checked};
+   const body={memberId:m.id,startDate:passForm.elements.startDate.value,weekly:Number(passForm.elements.weekly.value),minutes:Number(passForm.elements.minutes.value),added:Number(passForm.elements.added.value),paid:!!passForm.elements.paid.checked};
    clear();
    if(!validISODate(body.startDate)){stateError(new Error("시작일(1회차)을 입력해 주세요."));return;}
    if(!Number.isInteger(body.added)||body.added<0||body.added>3*PASS_PER_WEEKLY){stateError(new Error("추가 횟수는 0~"+(3*PASS_PER_WEEKLY)+"회 사이로 입력해 주세요."));return;}
-   if(!window.confirm(m.name+" · 주"+body.weekly+"회 · "+body.added+"회 추가 · 시작 "+body.startDate+(body.paid?" · 결제 확인":" · 결제 미확인")+" 으로 저장할까요?"))return;
+   if(!window.confirm(m.name+" · 주"+body.weekly+"회 "+body.minutes+"분 · "+body.added+"회 추가 · 시작 "+body.startDate+(body.paid?" · 결제 확인":" · 결제 미확인")+" 으로 저장할까요?"))return;
    busy=true;role.disabled=true;
    if($("memberSearch"))$("memberSearch").disabled=true;
    for(const control of passForm.elements)control.disabled=true;

@@ -57,7 +57,7 @@ class ImportPreviewTest(unittest.TestCase):
         self.assertEqual([
             ("valid", []), ("valid", []), ("duplicate", ["existing_id"]),
             ("duplicate", ["duplicate_id"]), ("duplicate", ["duplicate_id"]),
-            ("invalid", ["required", "weekly", "start_date", "remaining", "paid"]),
+            ("invalid", ["required", "weekly", "minutes", "start_date", "remaining", "paid"]),
             ("invalid", ["member_id", "coach"]),
         ], [(row["status"], row["issues"]) for row in rows])
         self.assertEqual(["csv-repeat", "csv-repeat"], [row["id"] for row in rows if "duplicate_id" in row["issues"]])
