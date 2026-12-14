@@ -28,13 +28,19 @@ SESSION_COOKIE = "onetennis_staff_demo"
 SESSION_SECONDS = 30 * 60
 INVITE_SECONDS = 10 * 60
 COACH_ROLES = ("coach-a", "coach-b")
+# 원장 답변(2026-12-14): 주1회=4회, 주2회=8회, 주3회=12회. 소진 기간은 5주 이내(잘 지켜지지 않음) → 안내만, 강제 없음.
+PASS_PER_WEEKLY = 4
+PASS_WINDOW_DAYS = 35
+PASS_START_DEFAULT = "2026-12-14"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS members (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, coach TEXT NOT NULL,
     remaining INTEGER NOT NULL CHECK(remaining >= 0),
     next_renewal TEXT NOT NULL, paid INTEGER NOT NULL CHECK(paid IN (0, 1)),
-    lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120)
+    lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120),
+    weekly INTEGER NOT NULL DEFAULT 1 CHECK(weekly BETWEEN 1 AND 3),
+    pass_start TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS slots (
     id TEXT PRIMARY KEY, date TEXT NOT NULL, time TEXT NOT NULL,
@@ -55,12 +61,21 @@ CREATE TABLE IF NOT EXISTS attendance_history (
 );
 """
 
+PASS_HISTORY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS pass_history (
+    id INTEGER PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members,
+    demo_role TEXT NOT NULL, start_date TEXT NOT NULL, weekly INTEGER NOT NULL,
+    added INTEGER NOT NULL, remaining_after INTEGER NOT NULL, paid INTEGER NOT NULL,
+    changed_at TEXT NOT NULL
+)"""
+
+# (id, name, coach, remaining, next_renewal, paid, weekly, pass_start)
 MEMBERS = [
-    ("m1", "가상회원 가람", "coach-a", 4, "2026-12-28", 1),
-    ("m2", "가상회원 나래", "coach-a", 2, "2026-12-18", 0),
-    ("m3", "가상회원 다온", "coach-b", 5, "2027-01-05", 1),
-    ("m4", "가상회원 라온", "coach-b", 0, "2026-12-18", 0),
-    ("m5", "가상회원 마루", "coach-a", 1, "2026-12-21", 1),
+    ("m1", "가상회원 가람", "coach-a", 4, "2026-12-28", 1, 1, "2026-11-23"),
+    ("m2", "가상회원 나래", "coach-a", 2, "2026-12-18", 0, 2, "2026-11-13"),
+    ("m3", "가상회원 다온", "coach-b", 5, "2027-01-05", 1, 2, "2026-12-01"),
+    ("m4", "가상회원 라온", "coach-b", 0, "2026-12-18", 0, 1, "2026-11-02"),
+    ("m5", "가상회원 마루", "coach-a", 1, "2026-12-21", 1, 3, "2026-11-16"),
 ]
 SLOTS = [
     ("s1", "2026-12-14", "18:00", 40, "1코트", "coach-a", "입문 그룹 레슨"),
@@ -233,19 +248,34 @@ def initialize(db):
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(members)")}
             if "lesson_note" not in columns:
                 conn.execute("ALTER TABLE members ADD COLUMN lesson_note TEXT NOT NULL DEFAULT '' CHECK(length(lesson_note) <= 120)")
+            if "weekly" not in columns:
+                conn.execute("ALTER TABLE members ADD COLUMN weekly INTEGER NOT NULL DEFAULT 1 CHECK(weekly BETWEEN 1 AND 3)")
+                conn.execute("ALTER TABLE members ADD COLUMN pass_start TEXT NOT NULL DEFAULT ''")
+            if "pass_history" not in objects:
+                conn.execute(PASS_HISTORY_SCHEMA)
             return
         for statement in SCHEMA.split(";"):
             if statement.strip():
                 conn.execute(statement)
+        conn.execute(PASS_HISTORY_SCHEMA)
         conn.execute("INSERT INTO metadata VALUES ('one_tennis_demo_schema', '1')")
         conn.executemany(
-            "INSERT INTO members (id,name,coach,remaining,next_renewal,paid) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO members (id,name,coach,remaining,next_renewal,paid,weekly,pass_start) VALUES (?,?,?,?,?,?,?,?)",
             MEMBERS
         )
         conn.executemany("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?, ?)", SLOTS)
         conn.executemany(
             "INSERT INTO attendance(slot_id, member_id) VALUES (?, ?)", ENROLLMENTS
         )
+
+
+def pass_fields(weekly, pass_start):
+    """Derived pass info: size by weekly frequency and the 5-week use-by date (guidance only)."""
+    deadline = None
+    if pass_start:
+        deadline = (date.fromisoformat(pass_start) + timedelta(days=PASS_WINDOW_DAYS)).isoformat()
+    return {"weekly": weekly, "passSize": weekly * PASS_PER_WEEKLY,
+            "passStart": pass_start or None, "passDeadline": deadline}
 
 
 def validate_role(role):
@@ -261,11 +291,11 @@ def make_state(conn, role, *, include_assignment=False):
     members = [
         {"id": row["id"], "name": row["name"], "coach": row["coach"],
          "remaining": row["remaining"], "nextRenewal": row["next_renewal"],
-         "lessonNote": row["lesson_note"],
+         "lessonNote": row["lesson_note"], **pass_fields(row["weekly"], row["pass_start"]),
          **({"assignmentEditable": bool(row["assignment_editable"])} if show_assignment else {}),
          **({"paid": bool(row["paid"])} if role == "admin" else {})}
         for row in conn.execute(
-            "SELECT id,name,coach,remaining,next_renewal,lesson_note"
+            "SELECT id,name,coach,remaining,next_renewal,lesson_note,weekly,pass_start"
             + (",paid" if role == "admin" else "")
             + (",NOT EXISTS (SELECT 1 FROM attendance a WHERE a.member_id=members.id) AS assignment_editable"
                if show_assignment else "")
@@ -307,6 +337,12 @@ def make_state(conn, role, *, include_assignment=False):
                 FROM attendance_history
                 ORDER BY id DESC LIMIT 20
             """)
+        ]
+        state["passHistory"] = [
+            {"memberId": row["member_id"], "startDate": row["start_date"], "weekly": row["weekly"],
+             "added": row["added"], "remainingAfter": row["remaining_after"], "paid": bool(row["paid"]),
+             "at": row["changed_at"]}
+            for row in conn.execute("SELECT * FROM pass_history ORDER BY id DESC LIMIT 20")
         ]
     return state
 
@@ -450,6 +486,43 @@ def save_member_note(db, role, data, *, include_assignment=False):
         if expected is not None and expected != (record["lesson_note"] or ""):
             raise ApiError(409, STALE_NOTE)
         conn.execute("UPDATE members SET lesson_note=? WHERE id=?", (note, member))
+        return make_state(conn, role, include_assignment=include_assignment)
+
+
+def save_member_pass(db, role, data, *, include_assignment=False):
+    """Operator starts a new pass: adds sessions, records the start date, weekly frequency, payment state."""
+    validate_role(role)
+    if role != "admin":
+        raise ApiError(403, "운영자만 수강권을 시작할 수 있습니다.")
+    if not isinstance(data, dict) or set(data) != {"memberId", "startDate", "weekly", "added", "paid"}:
+        raise ApiError(400, "회원 번호, 시작일, 주당 횟수, 추가 횟수, 결제 여부가 필요합니다.")
+    member, start, weekly, added, paid = (data[k] for k in ("memberId", "startDate", "weekly", "added", "paid"))
+    if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
+        raise ApiError(400, "회원 번호가 올바르지 않습니다.")
+    try:
+        if not isinstance(start, str) or date.fromisoformat(start).isoformat() != start:
+            raise ValueError
+    except ValueError:
+        raise ApiError(400, "시작일을 YYYY-MM-DD 형식으로 입력해 주세요.") from None
+    if type(weekly) is not int or not 1 <= weekly <= 3:
+        raise ApiError(400, "주당 횟수는 1~3회 중에서 고르세요.")
+    if type(added) is not int or not 0 <= added <= 3 * PASS_PER_WEEKLY:
+        raise ApiError(400, f"추가 횟수는 0~{3 * PASS_PER_WEEKLY}회 사이여야 합니다.")
+    if type(paid) is not bool:
+        raise ApiError(400, "결제 여부를 확인해 주세요.")
+    deadline = (date.fromisoformat(start) + timedelta(days=PASS_WINDOW_DAYS)).isoformat()
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        record = conn.execute("SELECT remaining FROM members WHERE id=?", (member,)).fetchone()
+        if record is None:
+            raise ApiError(404, "가상 회원을 찾을 수 없습니다.")
+        remaining = record["remaining"] + added
+        conn.execute("UPDATE members SET remaining=?, weekly=?, pass_start=?, paid=?, next_renewal=? WHERE id=?",
+                     (remaining, weekly, start, int(paid), deadline, member))
+        conn.execute("""
+            INSERT INTO pass_history (member_id,demo_role,start_date,weekly,added,remaining_after,paid,changed_at)
+            VALUES (?,?,?,?,?,?,?,?)
+        """, (member, role, start, weekly, added, remaining, int(paid), datetime.now(timezone.utc).isoformat()))
         return make_state(conn, role, include_assignment=include_assignment)
 
 
@@ -793,7 +866,8 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None):
                 auth_route = parsed.path in {"/api/login", "/api/session", "/api/logout"}
                 staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite",
                                               "/api/staff-revoke", "/api/renewal-setting", "/api/renewal-undo"}
-                writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note}
+                writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note,
+                           "/api/member-pass": save_member_pass}
                 if staff_demo is not None:
                     writers["/api/member-assignment"] = save_member_assignment
                 write_route = parsed.path in writers

@@ -27,6 +27,8 @@
 - `python3 build_standalone.py`: 웹 소스로 단독 HTML 재생성.
 - `node test_member_browser.cjs`: 역할별 회원 목록·검색, 메모 저장·삭제와 저장 실패 시 임시 입력 유지.
 - `node test_group_drafts.cjs`: 그룹의 회원별 미저장 입력과 저장 격리(브라우저 화면 동작 모의 테스트).
+- `node test_member_pass_browser.cjs`: 수강권(주1/2/3회=4/8/12회, 5주 기한 안내)과 운영자 전용 새 수강권 시작 흐름.
+- `python3 -m unittest -q test_member_pass`: `/api/member-pass` 서버 규칙(운영자만, 입력 검증, 이력).
 - `node test_deduct_default.cjs`: 출결 상태별 차감 기본값(출석·보강 차감, 결석·취소 미차감)과 수동 예외 유지.
 - Chrome 미리보기에서 출석 입력, 한 번 차감, 재저장 시 중복 방지, 차감 복원, 코치 화면과 운영자 결제 보기까지 직접 확인했습니다. 실제 아이폰에서 별도 기기 테스트는 하지 않았습니다.
 
