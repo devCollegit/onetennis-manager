@@ -155,6 +155,47 @@ class ImportPreviewTest(unittest.TestCase):
             self.addCleanup(Path(fh.name).unlink)
             self.assertEqual(expect, looks_identified(fh.name), text[:60])
 
+    def test_seed_roster_puts_pseudonymous_members_into_demo_db(self):
+        import sqlite3
+        from sheet_import import ACTIVE_SINCE, roster_members, seed_roster
+        members = roster_members(self.ROSTER)
+        self.assertEqual(["가상회원 하나", "가상회원 둘", "가상회원 셋", "가상회원 넷", "가상회원 다섯"],
+                         [m["name"] for m in members])
+        dul = next(m for m in members if m["name"] == "가상회원 둘")
+        self.assertEqual("2026-11-20", dul["renewal"], "같은 이름은 최근 재등록일 행만 남긴다")
+        self.assertEqual(1, dul["history"])
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = Path(temp.name) / "seed.sqlite3"
+        initialize(db)
+        result = seed_roster(db, self.ROSTER)
+        self.assertFalse(result["skipped"])
+        self.assertEqual(5, result["members"])
+        # 하나(월수 18:40, 11-04), 둘(화목 10:20, 11-20)만 최근 재등록 + 시간 있음 → 4개 수업
+        self.assertEqual(4, result["slots"])
+        self.assertEqual(4, result["enrollments"])
+        with closing(sqlite3.connect(db)) as conn:
+            conn.row_factory = sqlite3.Row
+            names = {r["name"] for r in conn.execute("SELECT name FROM members")}
+            self.assertNotIn("가상 회원 1", names, "내장 가상 회원은 치운다")
+            self.assertEqual(0, conn.execute("SELECT COUNT(*) FROM slots WHERE id LIKE 's%'").fetchone()[0])
+            rows = {r["name"]: r for r in conn.execute("SELECT * FROM members")}
+            self.assertEqual("2026-12-09", rows["가상회원 하나"]["next_renewal"])  # 11-04 + 35일
+            self.assertEqual(8, rows["가상회원 둘"]["remaining"])  # 주2회 × 4
+            self.assertEqual("", rows["가상회원 셋"]["next_renewal"], "옛 기록·연도 없는 재등록은 미정")
+            self.assertIn("현재 수강 여부 확인", rows["가상회원 셋"]["lesson_note"])
+            self.assertIn("이전 등록 1회", rows["가상회원 둘"]["lesson_note"])
+            self.assertEqual(0, rows["가상회원 셋"]["paid"])
+            titles = sorted(r["title"] for r in conn.execute("SELECT title FROM slots"))
+            self.assertEqual(["목 10:20 레슨", "수 18:40 레슨", "월 18:40 레슨", "화 10:20 레슨"], titles)
+            for r in rows.values():
+                self.assertNotRegex(r["lesson_note"] or "", r"01[016-9]|\d{3,4}-\d{4}")
+        again = seed_roster(db, self.ROSTER)
+        self.assertTrue(again["skipped"])
+        self.assertTrue(again["same"])
+        self.assertTrue(ACTIVE_SINCE < "2026-12-14")
+
 
 if __name__ == "__main__":
     unittest.main()

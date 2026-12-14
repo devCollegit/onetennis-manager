@@ -189,3 +189,100 @@ def roster_preview(text):
         if status != "invalid":
             weekly[str(r["weekly"]) if r["weekly"] in (1, 2, 3) else "other"] += 1
     return {"source": "file", "columns": parsed["columns"], "summary": summary, "weekly": weekly, "rows": rows}
+
+
+# ---------------------------------------------------------------------------
+# 가명 명단을 체험판 DB에 넣기 (원장이 화면에서 보고 빠진 점을 알려주기 위한 시범 이관)
+# 기준: 같은 이름은 최근 재등록일 행만, 주n회→4·8·12회권, 만료=재등록일+35일(원장 답변),
+#       잔여 횟수는 시트에 없으므로 전체 횟수로 두고 메모에 '잔여 미확인' 표시.
+# ---------------------------------------------------------------------------
+import hashlib
+import sqlite3
+
+WEEK_DATES = {"월": "2026-12-14", "화": "2026-12-15", "수": "2026-12-16", "목": "2026-12-17", "금": "2026-12-18"}
+PASS_PER_WEEKLY, PASS_WINDOW_DAYS, LESSON_MINUTES = 4, 35, 20
+# 시트는 2022년부터의 누적 기록이라, 수강권 2회분(70일) 안에 재등록한 회원만 이번 주 수업에 올린다.
+ACTIVE_SINCE = "2026-10-05"
+
+
+def roster_members(text):
+    """이름별 최근 행 하나. 반환 행은 roster_preview 행에 'history' 수(다른 행 개수)를 더한 것."""
+    latest = {}
+    for row in roster_preview(text)["rows"]:
+        if not row["name"]:
+            continue
+        key = (row["renewal"] or "", row["start"] or "", row["line"])
+        cur = latest.get(row["name"])
+        if cur is None or key > cur[0]:
+            latest[row["name"]] = (key, row, (cur[2] if cur else 0) + 1)
+        else:
+            latest[row["name"]] = (cur[0], cur[1], cur[2] + 1)
+    out = []
+    for name, (_, row, count) in latest.items():
+        row = dict(row)
+        row["history"] = count - 1
+        out.append(row)
+    out.sort(key=lambda r: r["line"])
+    return out
+
+
+def seed_roster(db, text, coach="coach-a"):
+    """DB에 가명 명단을 넣는다. 이미 같은 명단이 들어 있으면 건너뛴다. 반환: 요약 dict."""
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            marker = conn.execute("SELECT value FROM metadata WHERE key='roster_seed'").fetchone()
+            if marker is not None:
+                return {"skipped": True, "same": marker[0] == digest}
+            # 내장 가상 회원·수업은 치우고 명단만 보이게 한다
+            for table in ("attendance_history", "attendance", "pass_history", "slots", "members"):
+                conn.execute(f"DELETE FROM {table}")
+            members = roster_members(text)
+            slot_groups = {}
+            for n, m in enumerate(members, start=1):
+                member_id = f"r{n}"
+                weekly = m["weekly"] if m["weekly"] in (1, 2, 3) else 1
+                pass_start = m["renewal"] or m["start"] or ""
+                active = pass_start >= ACTIVE_SINCE
+                if active:
+                    y, mo, d = (int(x) for x in pass_start.split("-"))
+                    next_renewal = (date(y, mo, d) + timedelta(days=PASS_WINDOW_DAYS)).isoformat()
+                else:
+                    next_renewal = ""  # 화면에는 "미정"으로 보임. 옛 기록을 재등록 예정으로 세지 않는다.
+                bits = ["시트 " + (m["slotText"] or "요일·시간 없음")]
+                if m["renewalText"] and not m["renewal"]:
+                    bits.append("재등록 " + m["renewalText"])
+                if m["payment"]:
+                    bits.append(m["payment"])
+                if m["history"]:
+                    bits.append(f"이전 등록 {m['history']}회")
+                if not active:
+                    bits.append(("마지막 등록 " + pass_start if pass_start else "등록일 없음") + " · 현재 수강 여부 확인")
+                bits.append("잔여 미확인")
+                note = " · ".join(bits)[:120]
+                conn.execute(
+                    "INSERT INTO members (id,name,coach,remaining,next_renewal,paid,lesson_note,weekly,pass_start,lesson_minutes)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (member_id, m["name"], coach, PASS_PER_WEEKLY * weekly, next_renewal, 1 if m["payment"] else 0,
+                     note, weekly, pass_start, LESSON_MINUTES))
+                if m["time"] and active:
+                    for day in m["days"]:
+                        if day in WEEK_DATES:
+                            slot_groups.setdefault((WEEK_DATES[day], m["time"], day), []).append(member_id)
+            for (slot_date, time, day), ids in sorted(slot_groups.items()):
+                slot_id = f"r-{slot_date}-{time.replace(':', '')}"
+                conn.execute("INSERT INTO slots VALUES (?,?,?,?,?,?,?)",
+                             (slot_id, slot_date, time, LESSON_MINUTES, "1코트", coach,
+                              f"{day} {time} 레슨" + (f" ({len(ids)}명)" if len(ids) > 1 else "")))
+                conn.executemany("INSERT INTO attendance(slot_id, member_id) VALUES (?,?)",
+                                 [(slot_id, mid) for mid in ids])
+            conn.execute("INSERT INTO metadata VALUES ('roster_seed', ?)", (digest,))
+            return {"skipped": False, "members": len(members),
+                    "active": sum(1 for m in members if (m["renewal"] or m["start"] or "") >= ACTIVE_SINCE),
+                    "slots": len(slot_groups),
+                    "enrollments": sum(len(v) for v in slot_groups.values())}
+    finally:
+        conn.close()

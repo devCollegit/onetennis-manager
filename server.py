@@ -19,7 +19,7 @@ from threading import RLock
 from urllib.parse import parse_qs, urlsplit
 
 from attendance_xlsx import MIME_TYPE as XLSX_MIME, make_attendance_workbook
-from sheet_import import roster_preview
+from sheet_import import roster_preview, seed_roster
 
 
 BASE = Path(__file__).resolve().parent
@@ -1094,6 +1094,13 @@ def main():
     if args.import_file and looks_identified(args.import_file):
         parser.error("--import-file refused: it looks like it still contains phone numbers (run 마스킹.py first)")
     initialize(args.db)
+    if args.import_file:
+        seeded = seed_roster(args.db, read_import_file(args.import_file))
+        if seeded.get("skipped"):
+            print("가명 명단은 이미 DB에 있음" + ("" if seeded.get("same") else " (다른 명단, 덮어쓰지 않음)"), flush=True)
+        else:
+            print(f"가명 명단을 체험판 DB에 넣음: 회원 {seeded['members']}명(최근 재등록 {seeded['active']}명), "
+                  f"이번 주 수업 {seeded['slots']}건, 등록 {seeded['enrollments']}건", flush=True)
     staff_demo = StaffDemo(quick_codes=args.quick_codes) if args.staff_demo else None
     args.public_host = ((args.public_host or "").strip() or os.environ.get("ONETENNIS_PUBLIC_HOST")
                         or os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "").strip() or None

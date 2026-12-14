@@ -238,7 +238,7 @@ const MEMBER_FILTERS=[["all","전체"],["pending","출결 미기록"],["zero","�
 function memberFacts(m){
  const slots=state?.slots??[];
  const pending=slots.reduce((n,s)=>n+s.members.filter(x=>x.id===m.id&&x.status==="pending").length,0);
- const due=!!(dueData?.members??[]).some(x=>x.id===m.id)||(typeof m.nextRenewal==="string"&&m.nextRenewal<=DAYS.at(-1).date);
+ const due=!!(dueData?.members??[]).some(x=>x.id===m.id)||(typeof m.nextRenewal==="string"&&!!m.nextRenewal&&m.nextRenewal<=DAYS.at(-1).date);
  return {pending,due,zero:m.remaining===0,low:m.remaining<=1,unpaid:m.paid===false};
 }
 function memberMatchesFilter(m,f){
