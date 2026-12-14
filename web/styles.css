@@ -25,7 +25,7 @@ select{min-height:42px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='htt
 #schedule>.rowhead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 10px}#weekPreviewToggle{margin-bottom:12px}
 
 .import-status{margin:12px 0;color:var(--ink);font-weight:750}
-.import-preview-row small{color:#643b07;font-size:.85rem}
+.import-preview-row small{color:#643b07;font-size:.85rem}.import-preview-row small.import-note{color:var(--muted)}.import-preview-row[data-status="invalid"] strong{color:#9a2f16}
 
 form#renewalPreviewForm{display:grid;gap:10px}
 #renewalRequest{min-width:0;width:100%;min-height:44px;border:1px solid #acc6b7;border-radius:.5rem;padding:.45rem .65rem}

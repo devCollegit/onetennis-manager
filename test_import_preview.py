@@ -12,14 +12,14 @@ from server import SESSION_COOKIE, StaffDemo, initialize, make_handler
 
 
 class ImportPreviewTest(unittest.TestCase):
-    def start(self, enabled=True):
+    def start(self, enabled=True, import_file=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = Path(temp.name) / "demo.sqlite3"
         initialize(self.db)
         self.staff = StaffDemo()
         server = ThreadingHTTPServer(("127.0.0.1", 0),
-            make_handler(self.db, staff_demo=self.staff if enabled else None))
+            make_handler(self.db, staff_demo=self.staff if enabled else None, import_file=import_file))
         self.addCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -49,7 +49,8 @@ class ImportPreviewTest(unittest.TestCase):
         path = "/api/import-preview"
         status, report, _ = self.call(path, cookie=owner)
         self.assertEqual(200, status)
-        self.assertEqual({"summary", "rows"}, set(report))
+        self.assertEqual({"source", "summary", "rows"}, set(report))
+        self.assertEqual("sample", report["source"])
         self.assertEqual({"valid": 2, "duplicate": 3, "invalid": 2}, report["summary"])
         rows = report["rows"]
         self.assertEqual(list(range(2, 9)), [row["line"] for row in rows])
@@ -78,3 +79,55 @@ class ImportPreviewTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    ROSTER = (
+        "....,이름,시간,연락처,재등록일,결제방식,특이사항,,비고\n"
+        "2025-07-29,가상회원 하나,월수-오후6:40,010-****-****,2026-11-04,계좌,,,\n"
+        "2026-03-17,가상회원 둘,화목-오전10:20,,2026-11-20,카드,,,12/8~17일 휴가\n"
+        "2024-04-16,가상회원 둘,화목-오후6:00,,2024-07-30,계좌,,,\n"
+        "46085,가상회원 셋,금,,11/28(1/4),,,,\n"
+        ",가상회원 넷,,,2026-11-01,계좌,,,\n"
+        "2026-01-05,가상회원 다섯,쿠폰(8회),,2026-10-01,현금,,,\n"
+        ",,,,,,,,\n"
+    )
+
+    def test_import_file_interprets_owner_sheet_notation(self):
+        import tempfile as _tf
+        with _tf.NamedTemporaryFile("w", suffix=".csv", encoding="utf-8-sig", delete=False) as fh:
+            fh.write(self.ROSTER)
+        self.addCleanup(Path(fh.name).unlink)
+        self.start(import_file=fh.name)
+        owner = self.login("admin")
+        status, report, _ = self.call("/api/import-preview", cookie=owner)
+        self.assertEqual(200, status)
+        self.assertEqual("file", report["source"])
+        self.assertEqual(Path(fh.name).name, report["fileName"])
+        self.assertEqual({"name": "이름", "slot": "시간", "start": "....", "renewal": "재등록일", "payment": "결제방식"},
+                         report["columns"])
+        self.assertEqual({"valid": 3, "duplicate": 2, "invalid": 1}, report["summary"])
+        self.assertEqual({"1": 1, "2": 3, "3": 0, "other": 1}, report["weekly"])
+        rows = {row["line"]: row for row in report["rows"]}
+        self.assertEqual([2, 3, 4, 5, 6, 7], sorted(rows))
+        one = rows[2]
+        self.assertEqual((["월", "수"], "18:40", 2, "2025-07-29", "2026-11-04", "Y", "valid", []),
+                         (one["days"], one["time"], one["weekly"], one["start"], one["renewal"], one["paid"], one["status"], one["issues"]))
+        self.assertEqual("10:20", rows[3]["time"])
+        self.assertEqual(["duplicate_name"], rows[3]["issues"])
+        self.assertEqual("duplicate", rows[4]["status"])
+        self.assertEqual("12/8~17일 휴가", rows[3]["note"])
+        three = rows[5]
+        self.assertEqual("2026-03-04", three["start"])
+        self.assertEqual(["time_missing", "renewal_no_year", "payment_missing"], three["issues"])
+        self.assertEqual("valid", three["status"])
+        self.assertEqual(("invalid", ["slot_missing"]), (rows[6]["status"], rows[6]["issues"]))
+        five = rows[7]
+        self.assertEqual((True, None, ["coupon"], "valid"), (five["coupon"], five["weekly"], five["issues"], five["status"]))
+        self.assertNotIn("010", json.dumps(report, ensure_ascii=False).replace("010-****", ""))
+        self.assertEqual(403, self.call("/api/import-preview", cookie=self.login("coach-a"))[0])
+
+    def test_import_file_missing_reports_500_not_crash(self):
+        self.start(import_file="/nonexistent/roster.csv")
+        status, body, _ = self.call("/api/import-preview", cookie=self.login("admin"))
+        self.assertEqual(500, status)
+        self.assertIn("이관 파일", body["error"])
+

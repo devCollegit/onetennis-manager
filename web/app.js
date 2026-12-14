@@ -505,14 +505,28 @@ function renderImportPreview(){
   status.textContent=importPhase==="loading"?"가상 CSV를 검사하는 중입니다.":"검사를 마치지 못했습니다. 다시 시도해 주세요.";
   rows.replaceChildren();return;
  }
- const {summary,rows:items}=importData;
- status.textContent="정상 "+summary.valid+"건 · 중복 "+summary.duplicate+"건 · 오류 "+summary.invalid+"건";
- const labels={valid:"정상",duplicate:"중복",invalid:"오류"};
- const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",weekly:"주당 횟수는 1·2·3 중 하나(→4/8/12회권)",minutes:"레슨 시간은 20·30·40분 중 하나",start_date:"레슨 시작일 형식 또는 날짜 오류(YYYY-MM-DD)",remaining:"잔여 횟수는 0 이상의 정수여야 함",paid:"결제 안내 여부는 Y 또는 N",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
+ const {summary,rows:items,source,weekly,fileName}=importData;
+ const fileMode=source==="file";
+ status.textContent=(fileMode?"시트 사본 "+(fileName||"")+" · ":"")+"정상 "+summary.valid+"건 · "+(fileMode?"재등록 이력(같은 이름) ":"중복 ")+summary.duplicate+"건 · "+(fileMode?"확인 필요 ":"오류 ")+summary.invalid+"건"
+  +(fileMode&&weekly?" · 주1회 "+weekly["1"]+" / 주2회 "+weekly["2"]+" / 주3회 "+weekly["3"]+(weekly.other?" / 쿠폰·미정 "+weekly.other:""):"");
+ const labels={valid:"정상",duplicate:fileMode?"재등록 이력":"중복",invalid:fileMode?"확인 필요":"오류"};
+ const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",weekly:"주당 횟수는 1·2·3 중 하나(→4/8/12회권)",minutes:"레슨 시간은 20·30·40분 중 하나",start_date:"레슨 시작일 형식 또는 날짜 오류(YYYY-MM-DD)",remaining:"잔여 횟수는 0 이상의 정수여야 함",paid:"결제 안내 여부는 Y 또는 N",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복",
+  name_missing:"이름 없음",slot_missing:"레슨 요일·시간 없음(비활성 회원인지 확인)",slot_format:"요일을 읽지 못함",time_missing:"요일만 있고 시각 없음",coupon:"쿠폰 회원(고정 요일 없음)",start_no_year:"등록일에 연도 없음",renewal_no_year:"재등록일에 연도 없음",renewal_date:"재등록일 형식 오류",payment_missing:"결제방식 비어 있음",duplicate_name:"같은 이름 여러 행 · 최근 재등록일 행이 현재 수강권"};
+ const detail=row=>{
+  if(!fileMode)return esc(row.id||"회원 번호 없음");
+  const parts=[];
+  if(row.coupon)parts.push("쿠폰");
+  else if(row.days?.length)parts.push(row.days.join("")+(row.time?" "+row.time:"")+(row.weekly?" · 주"+row.weekly+"회":""));
+  else if(row.slotText)parts.push(row.slotText);
+  if(row.start)parts.push("등록 "+row.start);else if(row.startText)parts.push("등록 "+row.startText);
+  if(row.renewal)parts.push("재등록 "+row.renewal);else if(row.renewalText)parts.push("재등록 "+row.renewalText);
+  parts.push(row.payment?"결제 "+row.payment:"결제 미기재");
+  return esc(parts.join(" · "));
+ };
  rows.innerHTML='<ol class="week-preview-list">'+items.map(row=>{
    const note=row.issues.map(k=>issues[k]||"확인이 필요한 값").join(" · ");
-   return '<li class="import-preview-row"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+esc(row.id||"회원 번호 없음")+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
-    (note?'<small>'+esc(note)+'</small>':'')+'</li>';
+   return '<li class="import-preview-row" data-status="'+esc(row.status)+'"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+detail(row)+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
+    (note?'<small>'+esc(note)+'</small>':'')+(fileMode&&row.note?'<small class="import-note">'+esc(row.note)+'</small>':'')+'</li>';
   }).join("")+'</ol>';
 }
 $("importPreviewRun")?.addEventListener("click",async()=>{

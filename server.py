@@ -19,6 +19,7 @@ from threading import RLock
 from urllib.parse import parse_qs, urlsplit
 
 from attendance_xlsx import MIME_TYPE as XLSX_MIME, make_attendance_workbook
+from sheet_import import roster_preview
 
 
 BASE = Path(__file__).resolve().parent
@@ -140,7 +141,22 @@ def get_renewal_preview(db, proposed_days, current_days=CURRENT_RENEWAL_DAYS):
     }
 
 
-def get_import_preview(db):
+def read_import_file(path):
+    raw = Path(path).read_bytes()
+    for enc in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("이관 파일 인코딩을 읽지 못했습니다(UTF-8 또는 CP949).")
+
+
+def get_import_preview(db, import_file=None):
+    """import_file이 있으면 원장 시트(가명 사본) 표기를 해석하고, 없으면 내장 가상 샘플을 검사한다."""
+    if import_file:
+        result = roster_preview(read_import_file(import_file))
+        result["fileName"] = Path(import_file).name
+        return result
     reader = csv.DictReader(io.StringIO(IMPORT_SAMPLE))
     source = [(reader.line_num, {k: v.strip() for k, v in row.items()}) for row in reader]
     repeated = Counter(row["id"] for _, row in source if row["id"])
@@ -182,7 +198,7 @@ def get_import_preview(db):
             status = "duplicate"
         summary[status] += 1
         rows.append({"line": line, "id": member_id, "name": row["name"], "status": status, "issues": issues})
-    return {"summary": summary, "rows": rows}
+    return {"source": "sample", "summary": summary, "rows": rows}
 
 
 def get_week_preview(db):
@@ -790,7 +806,7 @@ class StaffDemo:
             self.renewal_previews = {k: v for k, v in self.renewal_previews.items() if v[0] != token}
 
 
-def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None):
+def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None, import_file=None):
     web_dir = Path(web_dir) if web_dir is not None else BASE / "web"
     static_paths = {
         "/": ("index.html", "text/html; charset=utf-8"),
@@ -941,7 +957,10 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None):
                 if staff_demo is not None and method == "GET" and parsed.path == "/api/import-preview":
                     if self.get_role(parsed.query) != "admin":
                         raise ApiError(403, "운영자만 시트 이관을 미리 볼 수 있습니다.")
-                    self.json_reply(200, get_import_preview(db))
+                    try:
+                        self.json_reply(200, get_import_preview(db, import_file))
+                    except (OSError, ValueError) as exc:
+                        raise ApiError(500, f"이관 파일을 읽지 못했습니다: {exc}") from exc
                     return
                 if staff_demo is not None and method == "GET" and parsed.path == "/api/renewal-preview":
                     if self.get_role(parsed.query) != "admin":
@@ -1037,19 +1056,31 @@ def main():
                                  or None),
                         help="Hosted trial: public hostname (e.g. onetennis-demo.onrender.com). Binds 0.0.0.0, "
                              "accepts that Host/Origin over https, marks the cookie Secure. Synthetic data only.")
+    parser.add_argument("--import-file", type=Path, default=None,
+                        help="Local only, with --staff-demo: a de-identified roster CSV (이름·시간·재등록일·결제방식) to "
+                             "interpret in the import preview. Read-only; never with --public-host.")
     args = parser.parse_args()
     if args.quick_codes and not args.staff_demo:
         parser.error("--quick-codes requires --staff-demo")
+    if args.import_file and not args.staff_demo:
+        parser.error("--import-file requires --staff-demo")
+    if args.import_file and (args.public_host or os.environ.get("RENDER_EXTERNAL_HOSTNAME")):
+        parser.error("--import-file is for the local rehearsal only, not a public host")
+    if args.import_file and not args.import_file.is_file():
+        parser.error(f"--import-file not found: {args.import_file}")
     initialize(args.db)
     staff_demo = StaffDemo(quick_codes=args.quick_codes) if args.staff_demo else None
     args.public_host = ((args.public_host or "").strip() or os.environ.get("ONETENNIS_PUBLIC_HOST")
                         or os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "").strip() or None
     bind = os.environ.get("ONETENNIS_BIND") or ("0.0.0.0" if args.public_host else "127.0.0.1")
     with ThreadingHTTPServer((bind, args.port), make_handler(args.db, staff_demo=staff_demo,
-                                                             public_host=args.public_host)) as server:
+                                                             public_host=args.public_host,
+                                                             import_file=args.import_file)) as server:
         if args.public_host:
             print(f"원테니스 공개 체험 서버: https://{args.public_host} (가상 데이터 전용)", flush=True)
         print(f"원테니스 로컬 데모: http://127.0.0.1:{server.server_port}", flush=True)
+        if args.import_file:
+            print(f"이관 미리보기 파일(읽기 전용): {args.import_file}", flush=True)
         if staff_demo is not None:
             print("가상 로그인용 " + ("고정 접속 코드 (자동 입력, 재사용 가능)" if args.quick_codes else "1회 접속 코드")
                   + " (실제 직원 계정이 아닙니다):", flush=True)

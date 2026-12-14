@@ -50,7 +50,7 @@
 <div id="staffAccessAudit"></div>
 </section>
 <section id="importPreview" hidden aria-labelledby="importPreviewHeading">
-<div class="rowhead"><div><h2 id="importPreviewHeading">가상 CSV 이관 미리보기</h2><p>내장된 가상 회원 예제만 검사합니다. 파일 업로드나 실제 이관은 하지 않습니다.</p><p>원장이 넘길 자료 기준 열: <code>id, name, coach, weekly(주당 1·2·3), minutes(회당 20·30·40분), pass_start(레슨 시작일), remaining(잔여), paid(결제 안내 Y/N)</code>. 전화번호·레슨 요일은 넣지 않습니다.</p></div></div>
+<div class="rowhead"><div><h2 id="importPreviewHeading">가상 CSV 이관 미리보기</h2><p>내장된 가상 회원 예제를 검사합니다. 로컬에서 <code>--import-file</code>로 가명 처리한 시트 사본을 주면 그 표기(<code>월수-오후6:40</code>, 재등록일, 결제방식)를 해석해 보여 줍니다. 업로드·저장·실제 이관은 하지 않습니다.</p><p>원장이 넘길 자료 기준 열: <code>id, name, coach, weekly(주당 1·2·3), minutes(회당 20·30·40분), pass_start(레슨 시작일), remaining(잔여), paid(결제 안내 Y/N)</code>. 전화번호·레슨 요일은 넣지 않습니다.</p></div></div>
 <div class="member-actions"><button id="importPreviewRun" type="button" class="save">가상 CSV 검사</button><button id="importPreviewClear" type="button" class="secondary" hidden>검사 취소</button></div>
 <p id="importPreviewStatus" class="notice import-status" role="status"></p><div id="importPreviewRows"></div>
 </section>
