@@ -25,6 +25,7 @@ const document={documentElement:{dataset:{mode:'browser'}},getElementById:k=>ele
 vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)=>state[k]=v},window:{confirm:()=>true}});
 (async()=>{
  await new Promise(r=>setImmediate(r));
+ elems.tabs.events.click({target:{closest:()=>({dataset:{view:'schedule'}})}}); // first screen is the dashboard; attendance lives in the schedule view
  const slots=elems.slots;
  const a=slots.forms['s1/m1'],b=slots.forms['s1/m2'];
  assert.equal(b.elements.status.value,'pending');
@@ -38,10 +39,10 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
  edit(a,'status','present');
  assert.match(note(a),/저장 후 예상 잔여 3회/);
  assert.match(note(b),/저장 후 예상 잔여 2회/);
- assert.deepEqual(Object.keys(state),[]);
+ assert.deepEqual(Object.keys(state).filter(k=>k!=="onetennis.view"),[]);
  await slots.events.submit({preventDefault(){},target:a});
  const after=slots.forms['s1/m2'].elements.status.value;
- const saved=JSON.parse(Object.values(state)[0]).slots.find(s=>s.id==='s1').members;
+ const saved=JSON.parse(state['one-tennis-demo-v1']).slots.find(s=>s.id==='s1').members;
  assert.equal(saved[0].status,'present');assert.equal(saved[0].deducted,true);
  assert.equal(saved[1].status,'pending');assert.equal(saved[1].deducted,false);
  console.log('M2 UI after saving M1:',after,'; M2 storage:',saved[1].status);
@@ -51,7 +52,7 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
   const draft=slots.forms['s1/m2'];
   assert.match(note(draft),/저장 후 예상 잔여 2회/);
   await slots.events.submit({preventDefault(){},target:draft});
-  const data=JSON.parse(Object.values(state)[0]), rows=data.slots.find(s=>s.id==='s1').members;
+  const data=JSON.parse(state['one-tennis-demo-v1']), rows=data.slots.find(s=>s.id==='s1').members;
   assert.equal(rows[0].status,'present');assert.equal(rows[0].deducted,true);
   assert.equal(rows[1].status,'absent');assert.equal(rows[1].deducted,false);
   assert.equal(data.members.find(m=>m.id==='m1').remaining,3);
@@ -69,7 +70,7 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
   const empty=slots.forms['s2/m4'];
   edit(empty,'status','present');edit(empty,'deducted',true);
   assert.match(note(empty),/잔여 0회 \(차감할 수 없음\)/);
-  assert.equal(JSON.parse(Object.values(state)[0]).members.find(m=>m.id==='m1').remaining,3);
+  assert.equal(JSON.parse(state['one-tennis-demo-v1']).members.find(m=>m.id==='m1').remaining,3);
   // A correction draft must use the latest saved member balance after a different class saves.
   edit(charge,'deducted',false);
   assert.match(note(charge),/예상 잔여 4회/);
@@ -84,7 +85,7 @@ vm.runInNewContext(src,{document,localStorage:{getItem:k=>state[k],setItem:(k,v)
   assert.match(note(updated),/예상 잔여 3회/);
   assert.equal(updated.elements.deducted.checked,false);
   await slots.events.submit({preventDefault(){},target:updated});
-  const correction=JSON.parse(Object.values(state)[0]);
+  const correction=JSON.parse(state['one-tennis-demo-v1']);
   assert.equal(correction.members.find(m=>m.id==='m1').remaining,3);
   assert.equal(correction.slots.find(s=>s.id==='s3').members[0].deducted,true);
   elems.role.value='coach-a';

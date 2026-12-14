@@ -8,7 +8,7 @@ class Element {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
- const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea exportTab attendanceExport exportForm exportPreview exportDownload exportStatus exportRows exportStart exportEnd staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh renewalHistory renewalHistoryRows renewalHistoryStatus renewalHistoryRetry".split(" ");
+ const ids="role dashboard dashboardBody dashboardScope dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList staffSignIn staffBar staffIdentity staffSignOut demoRole demoNote staffGate staffGateHelp staffCode staffRole staffRetry workArea exportTab attendanceExport exportForm exportPreview exportDownload exportStatus exportRows exportStart exportEnd staffAccessTab staffAccess staffAccessControls staffAccessAudit staffIssuedCode weekPreviewToggle weekPreviewStatus weekPreviewRows weekPreview importPreviewTab importPreview importPreviewRun importPreviewClear importPreviewStatus importPreviewRows renewalPreviewTab renewalPreview renewalRequest renewalExamples renewalPreviewRun renewalPreviewClear renewalPreviewForm renewalPreviewStatus renewalPreviewResults renewalApply renewalActiveDays renewalUndo renewalUndoPanel renewalUndoPrompt renewalUndoCancel renewalUndoConfirm renewalDue renewalDueStatus renewalDueRows renewalDueRefresh renewalHistory renewalHistoryRows renewalHistoryStatus renewalHistoryRetry".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element()]));
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
  ui.exportStart.value=ui.exportStart.defaultValue="2026-12-14";ui.exportEnd.value=ui.exportEnd.defaultValue="2026-12-18";
@@ -95,7 +95,8 @@ const submit={preventDefault(){}};
  assert.equal(ui.workArea.hidden,true);assert.equal(ui.staffSignIn.hidden,false);assert.equal(ui.memberSearch.value,"");
  assert.doesNotMatch(ui.memberList.innerHTML,/가람|다온/);assert.equal(calls.at(-1)[0],"api/logout");
  ui.staffCode.value="TEST-ONLY";await ui.staffSignIn.events.submit(submit);
- assert.equal(ui.schedule.hidden,false);assert.equal(ui.members.hidden,true);
+ assert.equal(ui.dashboard.hidden,false);assert.equal(ui.schedule.hidden,true);assert.equal(ui.members.hidden,true);
+ ui.tabs.events.click({target:{closest:()=>({dataset:{view:"schedule"}})}});assert.equal(ui.schedule.hidden,false);assert.equal(ui.dashboard.hidden,true);
  shell.beginExpiry();
  ui.memberList.events.click({target:{closest:()=>({dataset:{editNote:"open",member:"m1"}})}});
  const f={dataset:{memberNote:"m1"},elements:Object.assign([{},{},{}],{lessonNote:{value:"가상 변경"}})};
@@ -114,7 +115,7 @@ const submit={preventDefault(){}};
  assert.equal(standalone.ui.weekPreviewToggle.hidden,true);
  assert.equal(legacy.ui.weekPreviewToggle.hidden,true);
  assert.equal(session.ui.weekPreviewToggle.hidden,true);
- assert.equal(owner.ui.weekPreviewToggle.hidden,false);
+ assert.equal(owner.ui.weekPreviewToggle.hidden,true);staffView(owner.ui,"schedule");assert.equal(owner.ui.weekPreviewToggle.hidden,false);
  assert.equal(standalone.ui.exportTab.hidden,true);
  assert.equal(legacy.ui.exportTab.hidden,true);
  assert.equal(session.ui.exportTab.hidden,true);

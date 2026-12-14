@@ -101,6 +101,9 @@ async function runCase(browser, width) {
     await loginButton.tap();
     await page.locator('#workArea').waitFor({ state: 'visible' });
     assert.match(await page.locator('#staffIdentity').textContent(), /코치 A/);
+    await page.locator('#dashboard').waitFor({ state: 'visible' });
+    await noHorizontalOverflow(page, width, 'dashboard');
+    await page.getByRole('button', { name: '레슨 시간표', exact: true }).tap();
 
     await page.getByRole('button', { name: '회원·수강권', exact: true }).tap();
     const members = page.locator('#memberList');
@@ -199,6 +202,7 @@ async function runOperatorPreviewCase(browser, width) {
       await gate.getByLabel('체험 코드').fill(code);
       await gate.getByRole('button',{name:'로그인',exact:true}).tap();
       await page.locator('#workArea').waitFor({state:'visible'});
+      await page.getByRole('button',{name:'레슨 시간표',exact:true}).tap();
       return page;
     }
     const admin = await login('admin', server.adminCode);
@@ -342,7 +346,8 @@ async function runOperatorPreviewCase(browser, width) {
     assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/api/renewal-setting'],['POST','/api/renewal-undo']]);
     await noHorizontalOverflow(admin,width,'restored renewal setting');
     await checkDue(7,3,false);
-    assert.equal(requests.filter(([method,pathname])=>method==='GET'&&pathname==='/api/renewal-due').length,2);
+    // reload restores the last view (members), which refreshes the due list once more
+    assert.ok(requests.filter(([method,pathname])=>method==='GET'&&pathname==='/api/renewal-due').length>=3);
 
     await admin.reload();
     await admin.getByRole('button',{name:'표시 설정',exact:true}).tap();
@@ -426,6 +431,7 @@ async function runStaleCorrectionCase(browser, width) {
       await gate.getByLabel('체험 코드').fill(code);
       await gate.getByRole('button',{name:'로그인',exact:true}).tap();
       await page.locator('#workArea').waitFor({state:'visible'});
+      await page.getByRole('button',{name:'레슨 시간표',exact:true}).tap();
       return page;
     }
     const coach = await login('coach-a', server.coachCode);

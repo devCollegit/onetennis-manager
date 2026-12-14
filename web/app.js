@@ -230,7 +230,7 @@ const $=id=>document.getElementById(id);
 const role=$("role");
 const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
-let date=DAYS[0].date, view="schedule", state=null, busy=false, revision=0, memory=seed();
+let date=DAYS[0].date, view="dashboard", state=null, busy=false, revision=0, memory=seed();
 const wideQuery=typeof window!=="undefined"&&typeof window.matchMedia==="function"?window.matchMedia("(min-width: 850px)"):null;
 let calendarMode=wideQuery?.matches?"week":"day", calendarModeChosen=false;
 let memberFilter="all", memberSort="name";
@@ -251,16 +251,6 @@ function sortMembers(list){
   renewal:(a,b)=>String(a.nextRenewal||"9999").localeCompare(String(b.nextRenewal||"9999"))||a.name.localeCompare(b.name,"ko"),
   coach:(a,b)=>a.coach.localeCompare(b.coach)||a.name.localeCompare(b.name,"ko")};
  return list.slice().sort(by[memberSort]||by.name);
-}
-function renderOpsSummary(){
- const box=$("opsSummary");if(!box)return;
- const admin=!!state&&state.role==="admin";
- box.hidden=!admin;if(!admin)return;
- const members=state.members??[];
- const counts={pending:0,zero:0,unpaid:0,due:0};
- for(const m of members){const f=memberFacts(m);if(f.pending)counts.pending++;if(f.zero)counts.zero++;if(f.unpaid)counts.unpaid++;if(f.due)counts.due++;}
- const items=[["pending","출결 미기록",counts.pending,"명"],["zero","잔여 0회",counts.zero,"명"],["unpaid","결제 확인 필요",counts.unpaid,"명"],["due","재등록 예정",counts.due,"명"]];
- box.innerHTML='<p class="ops-title">운영 현황 <small>· 전체 회원 '+members.length+'명 · 누르면 회원 목록에서 필터됩니다</small></p><div class="ops-cards">'+items.map(([k,l,n,u])=>'<button type="button" data-ops-filter="'+k+'" class="'+(n?'alert':'')+'"><strong>'+n+'<small>'+u+'</small></strong><span>'+l+'</span></button>').join("")+'</div>';
 }
 // Follow rotation/resize until the user picks a view explicitly.
 wideQuery?.addEventListener?.("change",e=>{if(calendarModeChosen||busy)return;calendarMode=e.matches?"week":"day";render();});
@@ -323,7 +313,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="schedule";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;passEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="dashboard";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;passEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  memberFilter="all";memberSort="name";if($("memberSort"))$("memberSort").value="name";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
@@ -338,7 +328,7 @@ function acceptStaff(data){
  showLocalStaff();state=data;role.value=data.role;
  if($("staffIdentity"))$("staffIdentity").textContent=COACH[data.role]+" 체험 로그인";
  show("workArea",true);show("staffBar",true);show("staffGate",false);show("staffRetry",false);
- clear();switchView("schedule");
+ clear();switchView(restoreView());
 }
 async function checkStaff(){
  if(staffChecking||busy)return;
@@ -392,6 +382,7 @@ if(staffFeature){
   try{
    const res=await fetch("api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
    if(!res.ok&&res.status!==401)throw new Error("서버에서 로그아웃을 확인하지 못했습니다. 다시 시도해 주세요.");
+   try{localStorage.removeItem(VIEW_KEY);}catch{}
    lockStaff();
    $("notice").textContent="로그아웃했습니다.";
   }catch(err){stateError(err);}
@@ -800,17 +791,19 @@ $("exportDownload")?.addEventListener("click",async()=>{
  }
  exportPhase="idle";renderAttendanceExport();
 });
+const VIEW_KEY="onetennis.view", VIEWS=["dashboard","schedule","members","staff-access","import-preview","attendance-export","renewal-preview"];
+function restoreView(){let v=null;try{v=localStorage.getItem(VIEW_KEY);}catch{}return VIEWS.includes(v)?v:"dashboard";}
 function switchView(v){
-  if((v==="staff-access"||v==="import-preview"||v==="renewal-preview"||v==="attendance-export")&&!canManageStaff())return;
+  if((v==="staff-access"||v==="import-preview"||v==="renewal-preview"||v==="attendance-export")&&!canManageStaff())v="dashboard";
   if(v!=="staff-access"){staffAccessData=null;staffIssued=null;}
   if(v!=="schedule")closeWeekPreview();
   if(v!=="import-preview")closeImportPreview();
   if(v!=="attendance-export")clearAttendanceExport();
   if(v!=="renewal-preview"){closeRenewalPreview();clearRenewalHistory();}
   if(v!=="members")clearRenewalDue();
-  view=v;
+  view=v;try{localStorage.setItem(VIEW_KEY,v);}catch{}
   for(const b of document.querySelectorAll("[data-view]"))b.setAttribute("aria-pressed",String(b.dataset.view===v));
-  $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
+  if($("dashboard"))$("dashboard").hidden=v!=="dashboard"; $("schedule").hidden=v!=="schedule"; $("members").hidden=v!=="members";
   clear();render();
   if(v==="staff-access")void changeStaffAccess();
   if(v==="renewal-preview"){void loadRenewalSetting();void loadRenewalHistory();}
@@ -897,6 +890,30 @@ function renderPass(m){
   '<small>저장 후 잔여 '+esc(m.remaining+(Number.isInteger(e.added)?e.added:0))+'회 · 5주 기한 '+esc(/^\d{4}-\d{2}-\d{2}$/.test(e.startDate)?addDays(e.startDate,PASS_WINDOW_DAYS):"—")+'</small></div>'+
   '<div class="member-actions"><button type="submit" class="save">수강권 시작 저장</button><button type="button" class="secondary" data-edit-pass="cancel">취소</button></div></form>';
 }
+function dashboardCounts(members){
+ const c={pending:0,zero:0,low:0,unpaid:0,due:0};
+ for(const m of members){const f=memberFacts(m);if(f.pending)c.pending++;if(f.zero)c.zero++;if(f.low)c.low++;if(f.unpaid)c.unpaid++;if(f.due)c.due++;}
+ return c;
+}
+function renderDashboard(){
+ const box=$("dashboardBody");if(!box)return;
+ const scope=$("dashboardScope");
+ if(!state){box.innerHTML='<p class="empty">현황을 불러오는 중입니다.</p>';if(scope)scope.textContent="";return;}
+ const admin=state.role==="admin", members=state.members??[], slots=state.slots??[];
+ const today=DAYS[0], todays=daySlots(slots,today.date), c=dashboardCounts(members);
+ const todayPending=todays.reduce((n,s)=>n+s.members.filter(m=>m.status==="pending").length,0);
+ if(scope)scope.textContent=(admin?"운영자 · 전체 회원 "+members.length+"명":(COACH[state.role]||"코치")+" · 담당 회원 "+members.length+"명")+" · 기준일 "+fullDate(today.date,today.label)+" (가상 데이터)";
+ const kpis=[["pending","출결 미기록",c.pending,"명",c.pending>0],["due","재등록 예정",c.due,"명",c.due>0],["zero","잔여 0회",c.zero,"명",c.zero>0],["low","잔여 1회 이하",c.low,"명",false]];
+ if(admin)kpis.splice(2,0,["unpaid","결제 확인 필요",c.unpaid,"명",c.unpaid>0]);
+ const week=DAYS.map(d=>{const l=daySlots(slots,d.date);const p=l.reduce((n,s)=>n+s.members.filter(m=>m.status==="pending").length,0);return '<button type="button" data-dash-date="'+d.date+'"'+(d.date===today.date?' aria-current="date"':'')+'><span>'+d.label+'</span><strong>'+dateParts(d.date).day+'</strong><small>'+(l.length?'수업 '+l.length+(p?'<br>미기록 '+p:''):'없음')+'</small></button>';}).join("");
+ const lessons=todays.length?todays.map(s=>{const p=s.members.filter(m=>m.status==="pending").length;return '<button type="button" class="dash-lesson" data-dash-slot="'+esc(s.id)+'" data-date="'+today.date+'"><strong>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+'</strong><span>'+esc(s.title)+' <small>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</small></span><em class="'+(p?'flag':'ok')+'">'+(p?'미기록 '+p+'명':'출결 완료')+'</em></button>';}).join(""):'<p class="empty">오늘 수업이 없습니다.</p>';
+ const watch=sortMembers(members.filter(m=>{const f=memberFacts(m);return f.zero||f.low||f.unpaid||f.due;})).slice(0,6);
+ const watchRows=watch.length?watch.map(m=>{const f=memberFacts(m), pass=passInfo(m), tags=[f.zero?'잔여 0회':f.low?'잔여 '+m.remaining+'회':'',f.unpaid?'결제 확인 필요':'',f.due?'재등록 '+(m.nextRenewal||'').slice(5):''].filter(Boolean);return '<button type="button" class="dash-member" data-dash-member="'+esc(m.name)+'"><strong>'+esc(m.name)+'</strong><span>'+esc(COACH[m.coach]||m.coach)+' · 주'+pass.weekly+'회 '+pass.minutes+'분</span><em>'+tags.map(esc).join(' · ')+'</em></button>';}).join(""):'<p class="empty">주의가 필요한 회원이 없습니다.</p>';
+ box.innerHTML='<div class="dash-kpis">'+kpis.map(([k,l,n,u,hot])=>'<button type="button" data-ops-filter="'+k+'" class="'+(hot?'alert':'')+'"><strong>'+n+'<small>'+u+'</small></strong><span>'+l+'</span></button>').join("")+'</div>'+
+  '<div class="dash-grid"><section class="dash-card"><h3>오늘 수업 <small>'+todays.length+'건'+(todayPending?' · 미기록 '+todayPending+'명':'')+'</small></h3><div class="dash-lessons">'+lessons+'</div><button type="button" class="secondary" data-dash-view="schedule">시간표 전체 보기</button></section>'+
+  '<section class="dash-card"><h3>이번 주 <small>'+dateRange(DAYS[0].date,DAYS.at(-1).date)+'</small></h3><div class="dash-week">'+week+'</div></section>'+
+  '<section class="dash-card"><h3>주의 회원 <small>잔여·결제·재등록</small></h3><div class="dash-members">'+watchRows+'</div><button type="button" class="secondary" data-dash-view="members">회원 전체 보기</button></section></div>';
+}
 function render(){
  const slots=state?.slots??[];
  const active=daySlots(slots,date);
@@ -907,7 +924,7 @@ function render(){
  const context=$("calendarDate");
  if(context&&context.textContent!==heading)context.textContent=heading;
  if($("sampleRange"))$("sampleRange").textContent=week?"시범 운영 기간 · 월~금":"시범 주간: "+range;
- renderOpsSummary();
+ renderDashboard();
  if($("weekBoard"))$("weekBoard").hidden=!week;
  if($("dayBoard"))$("dayBoard").hidden=week;
  if($("calendarMode"))for(const b of $("calendarMode").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.modeView===calendarMode));
@@ -968,7 +985,16 @@ const memberList=$("memberList");
 if($("memberSearch"))$("memberSearch").addEventListener("input",()=>{if(!busy)renderMembers();});
 $("memberSort")?.addEventListener("change",e=>{memberSort=e.target.value;if(!busy)renderMembers();});
 $("memberFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-member-filter]");if(!b||busy)return;memberFilter=b.dataset.memberFilter;renderMembers();});
-$("opsSummary")?.addEventListener("click",e=>{const b=e.target.closest("[data-ops-filter]");if(!b||busy)return;memberFilter=b.dataset.opsFilter;if($("memberSearch"))$("memberSearch").value="";switchView("members");$("memberFilters")?.querySelector("[aria-pressed=true]")?.focus();});
+function openMembersFiltered(filter,search){memberFilter=filter||"all";if($("memberSearch"))$("memberSearch").value=search||"";switchView("members");if(!search)$("memberFilters")?.querySelector("[aria-pressed=true]")?.focus();}
+$("dashboardBody")?.addEventListener("click",e=>{
+ if(busy)return;
+ const t=e.target;
+ const f=t.closest("[data-ops-filter]");if(f?.dataset?.opsFilter){openMembersFiltered(f.dataset.opsFilter);return;}
+ const d=t.closest("[data-dash-date]");if(d?.dataset?.dashDate){date=d.dataset.dashDate;calendarMode="day";calendarModeChosen=true;switchView("schedule");return;}
+ const l=t.closest("[data-dash-slot]");if(l?.dataset?.dashSlot){date=l.dataset.date;calendarMode="day";calendarModeChosen=true;switchView("schedule");$("lesson-"+l.dataset.dashSlot)?.focus();return;}
+ const m=t.closest("[data-dash-member]");if(m?.dataset?.dashMember){openMembersFiltered("all",m.dataset.dashMember);return;}
+ const v=t.closest("[data-dash-view]");if(v?.dataset?.dashView)switchView(v.dataset.dashView);
+});
 if(memberList){
  memberList.addEventListener("click",e=>{
   if(busy)return;

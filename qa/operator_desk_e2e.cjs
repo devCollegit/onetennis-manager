@@ -8,11 +8,11 @@ const { chromium } = require('playwright'); const assert=require('assert'); cons
  await page.goto('http://127.0.0.1:8799/');
  await page.selectOption('#staffRole','admin'); await page.click('#staffSignIn button[type=submit]');
  await page.waitForSelector('#workArea:not([hidden])');
- await page.waitForSelector('#opsSummary button');
- const cards=await page.$$eval('#opsSummary button',bs=>bs.map(b=>b.textContent.trim()));
+ await page.waitForSelector('#dashboardBody .dash-kpis button');
+ const cards=await page.$$eval('#dashboardBody .dash-kpis button',bs=>bs.map(b=>b.textContent.trim()));
  console.log('cards',cards);
  await page.screenshot({path:(process.argv[2]||'/tmp')+'/desk_home_1280.png'});
- await page.click('#opsSummary button[data-ops-filter="zero"]');
+ await page.click('#dashboardBody .dash-kpis button[data-ops-filter="zero"]');
  await page.waitForSelector('#members:not([hidden])');
  const names=await page.$$eval('#memberList .member>div:first-child>strong',ns=>ns.map(n=>n.textContent));
  console.log('zero filter',names); assert.deepStrictEqual(names,['가상회원 라온']);
@@ -27,7 +27,11 @@ const { chromium } = require('playwright'); const assert=require('assert'); cons
  await page.click('#staffSignOut'); await page.waitForSelector('#staffSignIn:not([hidden])');
  await page.selectOption('#staffRole','coach-a'); await page.click('#staffSignIn button[type=submit]');
  await page.waitForSelector('#workArea:not([hidden])');
- assert.ok(await page.$eval('#opsSummary',e=>e.hidden)); assert.ok(await page.$eval('#memberFilters',e=>e.hidden));
+ await page.waitForSelector('#dashboardBody .dash-kpis button');
+ const coachKpis=await page.$$eval('#dashboardBody .dash-kpis button',bs=>bs.map(b=>b.dataset.opsFilter));
+ assert.ok(!coachKpis.includes('unpaid'),'coach dashboard hides payment KPI');
+ await page.click('#dashboardBody [data-dash-view="members"]'); await page.waitForSelector('#members:not([hidden])');
+ assert.ok(await page.$eval('#memberFilters',e=>e.hidden));
  const hw=await page.$eval('#memberTableHead',e=>e.hidden); assert.ok(hw);
  assert.deepStrictEqual(errs,[]);
  console.log('DESK PASS'); await browser.close(); srv.kill();
