@@ -193,9 +193,14 @@ button,label,input[type=checkbox]{touch-action:manipulation}
  .members.dense .member>div.member-note p{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
  .members.dense .member>form.member-note,.members.dense .member>form.member-assignment{grid-column:1/-1;border-top:1px solid var(--line);padding-top:.7rem}
 }
+
+.deduct-policy{margin:0 0 10px;font-size:13px;color:#5b6475;line-height:1.5}
 </style><script>
 "use strict";
 const STATUS={pending:"미기록",present:"출석",absent:"결석",member_cancel:"회원 취소",coach_cancel:"코치 취소",makeup:"보강"};
+// 원장 답변(2026-12-14): 출석과 보강 날짜는 횟수를 차감, 결석·당일 취소는 대부분 차감하지 않음. 저장 전 수동 변경 가능.
+const DEDUCT_DEFAULT={pending:false,present:true,absent:false,member_cancel:false,coach_cancel:false,makeup:true};
+const DEDUCT_POLICY_NOTE="차감 기본값(원장 기준): 출석·보강은 1회 차감, 결석·취소는 차감 없음. 예외는 저장 전 체크를 바꾸세요.";
 const COACH={"coach-a":"코치 A","coach-b":"코치 B",admin:"운영자"};
 const DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
 function dateParts(iso){const [year,month,day]=iso.split("-").map(Number);return {year,month,day};}
@@ -440,7 +445,8 @@ function draftNote(saved,draft){
  if(draft.deducted&&draft.status==="pending")return "저장 전 변경 · 차감하려면 출결을 먼저 선택하세요";
  const next=saved.remaining+Number(saved.deducted)-Number(draft.deducted);
  if(next<0)return "저장 전 변경 · 잔여 0회 (차감할 수 없음)";
- return "저장 전 변경 · 저장 후 예상 잔여 "+next+"회";
+ const tag=draft.deducted===DEDUCT_DEFAULT[draft.status]?"":" · 기본값과 다름("+(draft.deducted?"차감":"미차감")+")";
+ return "저장 전 변경 · 저장 후 예상 잔여 "+next+"회"+tag;
 }
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 function stateError(e){$("error").textContent=e?.message||"다시 시도해 주세요.";$("error").hidden=false;if(typeof $("error").scrollIntoView==="function")$("error").scrollIntoView({block:"nearest"});}
@@ -1059,6 +1065,7 @@ function render(){
   return '<button type="button" data-date="'+d.date+'" aria-pressed="'+(date===d.date)+'" aria-label="'+fullDate(d.date,d.label)+' · '+(count?'레슨 '+count+'건':'레슨 없음')+'"><span>'+d.label+'</span><strong>'+dateParts(d.date).day+'일</strong><small>'+(count?count+'건':'없음')+'</small></button>';
  }).join("");
  const stats=active.flatMap(s=>s.members);
+ if($("deductPolicy"))$("deductPolicy").textContent=DEDUCT_POLICY_NOTE;
  $("metrics").innerHTML=[["수업",active.length],["미기록",stats.filter(m=>m.status==="pending").length],["차감 처리",stats.filter(m=>m.deducted).length]].map(([a,b])=>'<div class="metric">'+a+'<strong>'+b+'건</strong></div>').join("");
  $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot" id="lesson-'+esc(s.id)+'" tabindex="-1"><div class="slot-head"><div><h3>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
@@ -1191,6 +1198,7 @@ $("weekBoard")?.addEventListener("click",e=>{
 $("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]")?.focus();}});
 $("slots").addEventListener("change",e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;
+ if(e.target.name==="status"&&Object.prototype.hasOwnProperty.call(DEDUCT_DEFAULT,e.target.value))form.elements.deducted.checked=DEDUCT_DEFAULT[e.target.value];
  const data=readRow(form), before=storedRow(data);
  if(!before)return;
  const key=rowKey(data.slotId,data.memberId);
@@ -1267,7 +1275,7 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
 <p>주간 기본 시간표를 다음 주에 대입한 가상 일정입니다. 수업을 등록하거나 출결을 변경하지 않습니다.</p>
 <p id="weekPreviewStatus" role="status"></p><div id="weekPreviewRows"></div></div>
-<div id="weekBoard" class="week-board" hidden aria-label="주간 시간표"></div><div id="dayBoard"><div id="dates" class="dates" role="group" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><div id="slots" class="slots"></div></div></section>
+<div id="weekBoard" class="week-board" hidden aria-label="주간 시간표"></div><div id="dayBoard"><div id="dates" class="dates" role="group" aria-label="레슨 날짜"></div><div id="metrics" class="metrics"></div><p id="deductPolicy" class="deduct-policy"></p><div id="slots" class="slots"></div></div></section>
 <section id="members" hidden aria-labelledby="membersHeading"><div class="rowhead"><div><h2 id="membersHeading">회원·수강권</h2><p id="memberScope" aria-live="polite">표시 범위를 불러오는 중입니다.</p></div></div>
 <section id="renewalDue" class="staff-panel" hidden aria-labelledby="renewalDueHeading">
 <h3 id="renewalDueHeading">재등록 예정 명단</h3><p>운영자 전용 가상 명단입니다. 전체 회원 검색과는 별개입니다.</p>

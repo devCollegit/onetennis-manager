@@ -192,3 +192,5 @@ button,label,input[type=checkbox]{touch-action:manipulation}
  .members.dense .member>div.member-note p{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
  .members.dense .member>form.member-note,.members.dense .member>form.member-assignment{grid-column:1/-1;border-top:1px solid var(--line);padding-top:.7rem}
 }
+
+.deduct-policy{margin:0 0 10px;font-size:13px;color:#5b6475;line-height:1.5}
