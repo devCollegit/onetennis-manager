@@ -508,7 +508,7 @@ function renderImportPreview(){
  const {summary,rows:items}=importData;
  status.textContent="정상 "+summary.valid+"건 · 중복 "+summary.duplicate+"건 · 오류 "+summary.invalid+"건";
  const labels={valid:"정상",duplicate:"중복",invalid:"오류"};
- const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",remaining:"잔여 횟수는 0 이상의 정수여야 함",renewal_date:"갱신일 형식 또는 날짜 오류",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
+ const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",weekly:"주당 횟수는 1·2·3 중 하나(→4/8/12회권)",start_date:"레슨 시작일 형식 또는 날짜 오류(YYYY-MM-DD)",remaining:"잔여 횟수는 0 이상의 정수여야 함",paid:"결제 안내 여부는 Y 또는 N",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
  rows.innerHTML='<ol class="week-preview-list">'+items.map(row=>{
    const note=row.issues.map(k=>issues[k]||"확인이 필요한 값").join(" · ");
    return '<li class="import-preview-row"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+esc(row.id||"회원 번호 없음")+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+

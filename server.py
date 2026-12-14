@@ -98,14 +98,15 @@ WEEKLY_PATTERNS = (
     ("example", (0,), "18:20", 20, "1코트", "coach-a", "겹침 확인용 가상 레슨"),
 )
 
-IMPORT_SAMPLE = """id,name,coach,remaining,next_renewal
-csv-new-1,가상 이관회원 하나,coach-a,5,2027-01-12
-csv-new-2,가상 이관회원 둘,coach-b,0,2027-01-19
-m1,가상 이관회원 셋,coach-a,9,2027-01-14
-csv-repeat,가상 이관회원 넷,coach-a,3,2027-01-20
-csv-repeat,가상 이관회원 다섯,coach-b,6,2027-01-21
-csv-invalid-1,,coach-b,-1,2027-02-30
-잘못된번호,가상 이관회원 일곱,coach-z,2,2027-01-29
+# 원장 답변 5(이관 범위): 담당 프로, 회원 이름, 레슨 시작일과 주당 횟수(→4/8/12회), 결제 안내 여부. 전화번호는 넣지 않음.
+IMPORT_SAMPLE = """id,name,coach,weekly,pass_start,remaining,paid
+csv-new-1,가상 이관회원 하나,coach-a,1,2026-12-07,3,Y
+csv-new-2,가상 이관회원 둘,coach-b,2,2026-11-30,0,N
+m1,가상 이관회원 셋,coach-a,3,2026-12-01,9,Y
+csv-repeat,가상 이관회원 넷,coach-a,1,2026-12-14,3,N
+csv-repeat,가상 이관회원 다섯,coach-b,2,2026-12-14,6,Y
+csv-invalid-1,,coach-b,4,2027-02-30,-1,예
+잘못된번호,가상 이관회원 일곱,coach-z,2,2026-12-10,2,N
 """
 
 RENEWAL_REFERENCE = date(2026, 12, 14)
@@ -154,15 +155,19 @@ def get_import_preview(db):
             issues.append("member_id")
         if row["coach"] and row["coach"] not in COACH_ROLES:
             issues.append("coach")
-        if row["remaining"] and not re.fullmatch(r"[0-9]+", row["remaining"]):
-            issues.append("remaining")
-        if row["next_renewal"]:
+        if row["weekly"] and row["weekly"] not in {"1", "2", "3"}:
+            issues.append("weekly")
+        if row["pass_start"]:
             try:
-                parsed = date.fromisoformat(row["next_renewal"])
-                if parsed.isoformat() != row["next_renewal"]:
+                parsed = date.fromisoformat(row["pass_start"])
+                if parsed.isoformat() != row["pass_start"]:
                     raise ValueError("ISO date required")
             except ValueError:
-                issues.append("renewal_date")
+                issues.append("start_date")
+        if row["remaining"] and not re.fullmatch(r"[0-9]+", row["remaining"]):
+            issues.append("remaining")
+        if row["paid"] and row["paid"].upper() not in {"Y", "N"}:
+            issues.append("paid")
         status = "invalid" if issues else "valid"
         if member_id and member_id in existing:
             issues.append("existing_id")

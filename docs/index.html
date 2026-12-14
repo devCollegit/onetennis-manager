@@ -712,7 +712,7 @@ function renderImportPreview(){
  const {summary,rows:items}=importData;
  status.textContent="정상 "+summary.valid+"건 · 중복 "+summary.duplicate+"건 · 오류 "+summary.invalid+"건";
  const labels={valid:"정상",duplicate:"중복",invalid:"오류"};
- const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",remaining:"잔여 횟수는 0 이상의 정수여야 함",renewal_date:"갱신일 형식 또는 날짜 오류",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
+ const issues={required:"필수 값 누락",member_id:"회원 번호 형식 오류",coach:"등록되지 않은 담당 코치",weekly:"주당 횟수는 1·2·3 중 하나(→4/8/12회권)",start_date:"레슨 시작일 형식 또는 날짜 오류(YYYY-MM-DD)",remaining:"잔여 횟수는 0 이상의 정수여야 함",paid:"결제 안내 여부는 Y 또는 N",existing_id:"기존 회원과 같은 번호",duplicate_id:"가상 CSV 안에서 같은 번호 반복"};
  rows.innerHTML='<ol class="week-preview-list">'+items.map(row=>{
    const note=row.issues.map(k=>issues[k]||"확인이 필요한 값").join(" · ");
    return '<li class="import-preview-row"><strong>'+esc(row.line+'행 · '+(row.name||"이름 없음"))+'</strong><span>'+esc(row.id||"회원 번호 없음")+' · '+esc(labels[row.status]||"확인 필요")+'</span>'+
@@ -1379,7 +1379,7 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 <div id="staffAccessAudit"></div>
 </section>
 <section id="importPreview" hidden aria-labelledby="importPreviewHeading">
-<div class="rowhead"><div><h2 id="importPreviewHeading">가상 CSV 이관 미리보기</h2><p>내장된 가상 회원 예제만 검사합니다. 파일 업로드나 실제 이관은 하지 않습니다.</p></div></div>
+<div class="rowhead"><div><h2 id="importPreviewHeading">가상 CSV 이관 미리보기</h2><p>내장된 가상 회원 예제만 검사합니다. 파일 업로드나 실제 이관은 하지 않습니다.</p><p>원장이 넘길 자료 기준 열: <code>id, name, coach, weekly(주당 1·2·3), pass_start(레슨 시작일), remaining(잔여), paid(결제 안내 Y/N)</code>. 전화번호·레슨 요일은 넣지 않습니다.</p></div></div>
 <div class="member-actions"><button id="importPreviewRun" type="button" class="save">가상 CSV 검사</button><button id="importPreviewClear" type="button" class="secondary" hidden>검사 취소</button></div>
 <p id="importPreviewStatus" class="notice import-status" role="status"></p><div id="importPreviewRows"></div>
 </section>
