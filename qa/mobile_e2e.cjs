@@ -155,6 +155,9 @@ async function runCase(browser, width) {
     await inViewport(status(target), page, width, 'attendance dropdown');
     await inViewport(deducted(target), page, width, 'debit checkbox');
     await status(target).selectOption('present');
+    assert.ok(await deducted(target).isChecked(), 'choosing 출석 pre-checks the debit box (owner policy default)');
+    await deducted(target).tap();
+    assert.equal(await deducted(target).isChecked(), false, 'coach may still override the default');
     await deducted(target).tap();
     assert.ok(await deducted(target).isChecked());
     await target.getByText(/예상 잔여 3회/).waitFor({ state: 'visible' });

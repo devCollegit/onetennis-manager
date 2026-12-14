@@ -182,21 +182,52 @@ button,label,input[type=checkbox]{touch-action:manipulation}
 .flag{font-style:normal;font-weight:700;color:#9a5b00}.pill-alert{background:#fff2d6;color:#7a4600;border-color:#f0c36d}
 .member-zero{border-left:4px solid #e3a000}
 .member-table-head{display:none}
+/* Member card: id | pills | note | coach | tools, then any open form as a full-width panel. */
+.member{padding:14px 16px;display:grid;gap:.55rem .8rem;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.member-id{min-width:0}.member-id p{line-height:1.4}.member-data{align-self:center}
+.member-note,.member-coach,.member-tools,.member-form{grid-column:1/-1}
+div.member-note{display:block;border-top:0;margin-top:0;padding-top:0}
+.member-note p,.member-coach p{margin:0;overflow-wrap:anywhere}.member-note strong,.member-coach strong{color:var(--ink);margin-right:.25rem}
+.member-coach{display:none}.member-coach small{color:var(--muted);font-size:.8rem}
+.member-tools{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.1rem}
+.member-tools button{flex:1 1 auto;min-height:42px;padding:.3rem .6rem;font-size:.9rem;white-space:nowrap}
+.member-tools:empty{display:none}
+.member-form{display:grid;gap:.6rem;margin-top:.3rem;padding:.9rem .95rem;background:#f6f8fd;border:1px solid #dde3f0;border-radius:12px}
+.member-form .form-title{margin:0;color:var(--ink)}.member-form .form-title span{display:block;color:var(--muted);font-size:.88rem;margin-top:.15rem}
+.member-form label{font-weight:700;color:var(--ink);font-size:.86rem}
+.member-form small{color:var(--muted)}
+.member-form textarea{width:100%;min-width:0;font:inherit;font-size:max(1rem,16px);border:1px solid #c9d1e8;border-radius:8px;padding:.55rem .7rem;background:#fff}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+@media(min-width:620px){.form-grid{grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))}}
+@media(max-width:350px){.form-grid{grid-template-columns:minmax(0,1fr)}}
+.field{display:grid;gap:.25rem;min-width:0}
+.field input,.field select{width:100%;min-width:0;min-height:44px;font-size:max(1rem,16px);padding:8px 10px;border:1px solid #c9d1e8;border-radius:8px;background:#fff}
+.form-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem 1rem}
+.form-foot .check{display:flex;align-items:center;gap:.5rem;min-height:44px}.form-foot .check input{width:20px;height:20px;accent-color:var(--green)}
+.member-form .member-actions .save,.member-form .member-actions .secondary{min-width:8rem}
+@media(max-width:460px){.member{grid-template-columns:1fr}.member-data{justify-content:flex-start}.member-form .member-actions button{flex:1 1 auto}}
 @media(min-width:1000px){
- .member-table-head{display:grid;grid-template-columns:minmax(11rem,1.1fr) minmax(12rem,1fr) minmax(16rem,2fr) minmax(12rem,1fr);gap:.6rem 1rem;padding:.35rem .95rem;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:800}
+ .member-table-head{display:grid;grid-template-columns:minmax(12rem,1.2fr) minmax(9rem,.8fr) minmax(11rem,1.4fr) minmax(7rem,.6fr) 17.5rem;gap:.6rem 1rem;padding:.35rem .95rem;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:800}
  .members.dense{gap:.45rem}
- .members.dense .member{grid-template-columns:minmax(11rem,1.1fr) minmax(12rem,1fr) minmax(16rem,2fr) minmax(12rem,1fr);align-items:center;gap:.6rem 1rem;padding:.65rem .95rem;border-radius:12px;box-shadow:none}
+ .members.dense .member{grid-template-columns:minmax(12rem,1.2fr) minmax(9rem,.8fr) minmax(11rem,1.4fr) minmax(7rem,.6fr) 17.5rem;align-items:center;gap:.5rem 1rem;padding:.65rem .95rem;border-radius:12px;box-shadow:none}
  .members.dense .member>.member-data{justify-content:flex-start}
- .members.dense .member>div.member-note,.members.dense .member>.member-assignment{grid-column:auto;border-top:0;margin-top:0;padding-top:0}
- .members.dense .member>div.member-note{grid-template-columns:1fr auto;align-items:center}
- .members.dense .member>div.member-note p{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
- .members.dense .member>form.member-note,.members.dense .member>form.member-assignment{grid-column:1/-1;border-top:1px solid var(--line);padding-top:.7rem}
+ .members.dense .member>div.member-note,.members.dense .member>.member-coach,.members.dense .member>.member-tools{grid-column:auto}
+ .members.dense .member-coach{display:block}
+ .members.dense div.member-note p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .members.dense .member-tools{justify-content:flex-end;margin:0;gap:.3rem}
+ .members.dense .member-tools button{flex:none;min-height:38px;font-size:.86rem}
+ .members.dense .member>form.member-form{grid-column:1/-1}
+ .members.dense .member-form .form-title span{display:inline;margin-left:.4rem}
 }
 
 .deduct-policy{margin:0 0 10px;font-size:13px;color:#5b6475;line-height:1.5}
 .pass-line{margin:2px 0 0;font-size:13px;color:#5b6475}
-.member-pass{margin-top:10px;display:grid;gap:6px}
-.member-pass label{font-size:13px;color:#3c4556}
-.member-pass input[type=date],.member-pass input[type=number],.member-pass select{min-height:44px;font-size:16px;padding:8px 10px;border:1px solid #cfd6e4;border-radius:8px;background:#fff}
-.member-pass .check{display:flex;align-items:center;gap:8px;min-height:44px}
-.member-pass small{color:#5b6475}
+
+/* Signed-in desk: keep the brand strip, give the space back to the work area. */
+body.working .hero{min-height:0;padding-block:18px;border-radius:16px}
+body.working .hero h1{font-size:clamp(1.5rem,2.6vw,2rem);margin-bottom:.2rem;line-height:1.1}
+body.working .hero h1 br{display:none}
+body.working .hero .hero-description,body.working .court-caption{display:none}
+body.working .hero .overline{margin-bottom:.35rem}
+body.working .hero .court-art{height:190%;top:-45%}
+@media(max-width:620px){body.working .hero{display:none}}

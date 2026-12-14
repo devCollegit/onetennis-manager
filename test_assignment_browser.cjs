@@ -43,9 +43,9 @@ const pick=(ui,member,coach)=>{
  x=boot("server","coach-a");await tick();assert.doesNotMatch(x.ui.memberList.innerHTML,/담당 코치 변경/);
  x=boot("server","admin");await tick();const {ui,db,calls}=x;
  assert.equal((ui.memberList.innerHTML.match(/data-edit-assignment="open"/g)||[]).length,1);
- assert.match(ui.memberList.innerHTML,/연결된 수업이 있어/);
+ assert.match(ui.memberList.innerHTML,/수업 연결 · 변경 불가/);
  click(ui,"open","m1");assert.doesNotMatch(ui.memberList.innerHTML,/담당 변경 저장/);
- click(ui,"open","m5");assert.match(ui.memberList.innerHTML,/현재 담당:<\/strong> 코치 A/);
+ click(ui,"open","m5");assert.match(ui.memberList.innerHTML,/현재 담당 코치 A/);
  await pick(ui,"m5","coach-a")();assert.match(ui.error.textContent,/다른 담당/);assert.equal(calls.length,1);
  const save=pick(ui,"m5","coach-b");
  ui.memberSearch.value="가람";ui.memberSearch.events.input();

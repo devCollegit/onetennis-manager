@@ -315,7 +315,7 @@ async function request(kind,body){
   if(!res.ok){const err=new Error(data.error||"저장하지 못했습니다.");err.status=res.status;throw err;}
   return data;
 }
-function show(id,visible){const node=$(id);if(node)node.hidden=!visible;}
+function show(id,visible){const node=$(id);if(node)node.hidden=!visible;if(id==="workArea"&&typeof document!=="undefined")document.body?.classList?.toggle("working",!!visible);}
 function showLocalStaff(){
  staffMode=true;show("demoRole",false);
  const banner=$("demoNote");
@@ -850,11 +850,13 @@ $("renewalDueRefresh")?.addEventListener("click",()=>{void loadRenewalDue();});
 function renderAssignment(member){
  if(!staffMode||state?.role!=="admin"||typeof member.assignmentEditable!=="boolean")return "";
  const coach=esc(COACH[member.coach]||member.coach);
- if(!member.assignmentEditable)return '<div class="member-assignment"><p><strong>담당 코치:</strong> '+coach+'</p><small>연결된 수업이 있어 여기서 담당 코치를 바꿀 수 없습니다.</small></div>';
- if(assignmentEdit?.id!==member.id)return '<div class="member-assignment"><p><strong>담당 코치:</strong> '+coach+'</p><button class="secondary" type="button" data-edit-assignment="open" data-member="'+esc(member.id)+'"'+(memberEdit||assignmentEdit||passEdit?' disabled':'')+'>담당 코치 변경</button></div>';
- const id=esc("member-coach-"+member.id);
+ return '<div class="member-coach"><p><strong>담당 코치</strong> <span>'+coach+'</span></p>'+(member.assignmentEditable?'':'<small>수업 연결 · 변경 불가</small>')+'</div>';
+}
+function renderAssignmentForm(member){
+ if(assignmentEdit?.id!==member.id)return "";
+ const coach=esc(COACH[member.coach]||member.coach), id=esc("member-coach-"+member.id);
  const options=["coach-a","coach-b"].map(c=>'<option value="'+c+'"'+(assignmentEdit.coach===c?' selected':'')+'>'+COACH[c]+'</option>').join("");
- return '<form class="member-assignment" data-member-assignment="'+esc(member.id)+'"><p><strong>현재 담당:</strong> '+coach+'</p><label for="'+id+'">변경할 담당 코치</label><select id="'+id+'" name="coach"><option value="">코치를 선택하세요</option>'+options+'</select><small>저장하면 이 회원은 새 담당 코치의 목록에 표시됩니다. 잔여 횟수는 변경되지 않습니다.</small><div class="member-actions"><button type="submit" class="save">담당 변경 저장</button><button type="button" class="secondary" data-edit-assignment="cancel">변경 취소</button></div></form>';
+ return '<form class="member-form member-assignment" data-member-assignment="'+esc(member.id)+'"><p class="form-title"><strong>담당 코치 변경</strong> <span>현재 담당 '+coach+'</span></p><div class="form-grid"><div class="field"><label for="'+id+'">변경할 담당 코치</label><select id="'+id+'" name="coach"><option value="">코치를 선택하세요</option>'+options+'</select></div></div><small>저장하면 이 회원은 새 담당 코치의 목록에 표시됩니다. 잔여 횟수는 변경되지 않습니다.</small><div class="member-actions"><button type="submit" class="save">담당 변경 저장</button><button type="button" class="secondary" data-edit-assignment="cancel">변경 취소</button></div></form>';
 }
 function renderMembers(){
  const query=$("memberSearch")?.value?.trim().toLocaleLowerCase("ko")||"";
@@ -873,22 +875,26 @@ function renderMembers(){
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
   const facts=memberFacts(m), pass=passInfo(m), overdue=!!pass.deadline&&pass.deadline<DAYS[0].date;
-  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em>':'')+'</p><p class="pass-line">주'+pass.weekly+'회 '+pass.minutes+'분 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
-   (editing?'<form class="member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':
-   '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p><button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(memberEdit||assignmentEdit||passEdit?' disabled':'')+'>메모 수정</button></div>')+renderPass(m)+renderAssignment(m)+'</article>';
+  const busy=!!(memberEdit||assignmentEdit||passEdit), admin=state?.role==="admin";
+  const tools='<button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>메모 수정</button>'+
+   (admin?'<button class="secondary" type="button" data-edit-pass="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>새 수강권 시작</button>':'')+
+   (staffMode&&admin&&m.assignmentEditable===true?'<button class="secondary" type="button" data-edit-assignment="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>담당 코치 변경</button>':'');
+  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div class="member-id"><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em>':'')+'</p><p class="pass-line">주'+pass.weekly+'회 '+pass.minutes+'분 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
+   '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p></div>'+renderAssignment(m)+'<div class="member-tools">'+tools+'</div>'+
+   (editing?'<form class="member-form member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':'')+
+   renderPass(m)+renderAssignmentForm(m)+'</article>';
  }).join("");
 }
 function renderPass(m){
- if(state?.role!=="admin")return "";
- if(passEdit?.id!==m.id)return '<div class="member-pass"><button class="secondary" type="button" data-edit-pass="open" data-member="'+esc(m.id)+'"'+(memberEdit||assignmentEdit||passEdit?' disabled':'')+'>새 수강권 시작</button></div>';
+ if(state?.role!=="admin"||passEdit?.id!==m.id)return "";
  const id=esc("member-pass-"+m.id), e=passEdit;
- return '<form class="member-pass" data-member-pass="'+esc(m.id)+'"><p><strong>새 수강권 시작</strong> <span>현재 잔여 '+esc(m.remaining)+'회에 더합니다. 재등록 결제는 1회차에 확인합니다.</span></p>'+
-  '<label for="'+id+'-start">시작일(1회차)</label><input id="'+id+'-start" name="startDate" type="date" value="'+esc(e.startDate)+'" required>'+
-  '<label for="'+id+'-weekly">주당 횟수</label><select id="'+id+'-weekly" name="weekly">'+[1,2,3].map(n=>'<option value="'+n+'"'+(e.weekly===n?' selected':'')+'>주'+n+'회 → '+(n*PASS_PER_WEEKLY)+'회권</option>').join("")+'</select>'+
-  '<label for="'+id+'-minutes">레슨 시간</label><select id="'+id+'-minutes" name="minutes">'+LESSON_MINUTES.map(n=>'<option value="'+n+'"'+(e.minutes===n?' selected':'')+'>'+n+'분</option>').join("")+'</select>'+
-  '<label for="'+id+'-added">추가 횟수</label><input id="'+id+'-added" name="added" type="number" min="0" max="'+(3*PASS_PER_WEEKLY)+'" inputmode="numeric" value="'+esc(e.added)+'" required>'+
-  '<label for="'+id+'-paid" class="check"><input id="'+id+'-paid" name="paid" type="checkbox"'+(e.paid?' checked':'')+'> 결제 확인함</label>'+
-  '<small>저장 후 잔여 '+esc(m.remaining+(Number.isInteger(e.added)?e.added:0))+'회 · 5주 기한 '+esc(/^\d{4}-\d{2}-\d{2}$/.test(e.startDate)?addDays(e.startDate,PASS_WINDOW_DAYS):"—")+'</small>'+
+ return '<form class="member-form member-pass" data-member-pass="'+esc(m.id)+'"><p class="form-title"><strong>새 수강권 시작</strong> <span>현재 잔여 '+esc(m.remaining)+'회에 더합니다. 재등록 결제는 1회차에 확인합니다.</span></p><div class="form-grid">'+
+  '<div class="field"><label for="'+id+'-start">시작일(1회차)</label><input id="'+id+'-start" name="startDate" type="date" value="'+esc(e.startDate)+'" required></div>'+
+  '<div class="field"><label for="'+id+'-weekly">주당 횟수</label><select id="'+id+'-weekly" name="weekly">'+[1,2,3].map(n=>'<option value="'+n+'"'+(e.weekly===n?' selected':'')+'>주'+n+'회 → '+(n*PASS_PER_WEEKLY)+'회권</option>').join("")+'</select></div>'+
+  '<div class="field"><label for="'+id+'-minutes">레슨 시간</label><select id="'+id+'-minutes" name="minutes">'+LESSON_MINUTES.map(n=>'<option value="'+n+'"'+(e.minutes===n?' selected':'')+'>'+n+'분</option>').join("")+'</select></div>'+
+  '<div class="field"><label for="'+id+'-added">추가 횟수</label><input id="'+id+'-added" name="added" type="number" min="0" max="'+(3*PASS_PER_WEEKLY)+'" inputmode="numeric" value="'+esc(e.added)+'" required></div></div>'+
+  '<div class="form-foot"><label for="'+id+'-paid" class="check"><input id="'+id+'-paid" name="paid" type="checkbox"'+(e.paid?' checked':'')+'> 결제 확인함</label>'+
+  '<small>저장 후 잔여 '+esc(m.remaining+(Number.isInteger(e.added)?e.added:0))+'회 · 5주 기한 '+esc(/^\d{4}-\d{2}-\d{2}$/.test(e.startDate)?addDays(e.startDate,PASS_WINDOW_DAYS):"—")+'</small></div>'+
   '<div class="member-actions"><button type="submit" class="save">수강권 시작 저장</button><button type="button" class="secondary" data-edit-pass="cancel">취소</button></div></form>';
 }
 function render(){
