@@ -8,6 +8,7 @@ import json
 import re
 import secrets
 import sqlite3
+import tempfile
 import time
 from collections import Counter
 from contextlib import closing
@@ -28,6 +29,14 @@ STATUSES = {"pending", "present", "absent", "member_cancel", "coach_cancel", "ma
 SESSION_COOKIE = "onetennis_staff_demo"
 SESSION_SECONDS = 30 * 60
 INVITE_SECONDS = 10 * 60
+
+
+def database_uri(db, mode):
+    if isinstance(db, str) and db.startswith("file:"):
+        location = db.partition("?")[0]
+    else:
+        location = Path(db).resolve().as_uri()
+    return f"{location}?mode={mode}"
 COACH_ROLES = ("coach-a", "coach-b")
 # 원장 답변(2026-12-14): 주1회=4회, 주2회=8회, 주3회=12회. 소진 기간은 5주 이내(잘 지켜지지 않음) → 안내만, 강제 없음.
 PASS_PER_WEEKLY = 4
@@ -122,7 +131,7 @@ def get_renewal_preview(db, proposed_days, current_days=CURRENT_RENEWAL_DAYS):
     reference = RENEWAL_REFERENCE.isoformat()
     current_end = (RENEWAL_REFERENCE + timedelta(days=current_days)).isoformat()
     proposed_end = (RENEWAL_REFERENCE + timedelta(days=proposed_days)).isoformat()
-    uri = Path(db).resolve().as_uri() + "?mode=ro"
+    uri = database_uri(db, "ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
         rows = [
             {"id": member_id, "name": name, "renewalDate": renewal_date}
@@ -178,7 +187,7 @@ def get_import_preview(db, import_file=None, public=False):
     reader = csv.DictReader(io.StringIO(IMPORT_SAMPLE))
     source = [(reader.line_num, {k: v.strip() for k, v in row.items()}) for row in reader]
     repeated = Counter(row["id"] for _, row in source if row["id"])
-    uri = Path(db).resolve().as_uri() + "?mode=ro"
+    uri = database_uri(db, "ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
         existing = {row[0] for row in conn.execute("SELECT id FROM members")}
     summary = dict.fromkeys(("valid", "duplicate", "invalid"), 0)
@@ -267,23 +276,32 @@ class ApiError(Exception):
         self.status = status
 
 
-def connect(db):
-    conn = sqlite3.connect(db, timeout=5)
+def connect(db, *, require_existing=False):
+    if require_existing:
+        uri = database_uri(db, "rw")
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
+    elif isinstance(db, str) and db.startswith("file:"):
+        conn = sqlite3.connect(db, uri=True, timeout=5)
+    else:
+        conn = sqlite3.connect(db, timeout=5)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-def initialize(db):
+def initialize(db, *, require_existing=False):
     path = Path(db)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(connect(path)) as conn, conn:
+    if not require_existing:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(connect(path, require_existing=require_existing)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         objects = {
             row["name"] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
             )
         }
+        if not objects and require_existing:
+            raise ValueError("기존 영속 DB에 스키마가 없습니다. 명시적 초기화 또는 복원을 확인하세요.")
         if objects:
             marker = conn.execute(
                 "SELECT value FROM metadata WHERE key='one_tennis_demo_schema'"
@@ -319,6 +337,25 @@ def initialize(db):
         )
 
 
+def validate_persistent_db(path, *, allow_missing=False):
+    if not path.is_absolute():
+        raise ValueError("--persistent-db must be an absolute path.")
+    if not path.parent.is_dir():
+        raise ValueError(f"--persistent-db storage directory is missing: {path.parent}")
+    if not path.exists() and not allow_missing:
+        raise ValueError(f"--persistent-db database file is missing: {path}")
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".onetennis-write-check-", dir=path.parent):
+            pass
+        if path.exists():
+            if not path.is_file():
+                raise ValueError(f"--persistent-db is not a regular file: {path}")
+            with path.open("rb+"):
+                pass
+    except OSError as error:
+        raise ValueError(f"--persistent-db storage is not accessible: {error}") from error
+
+
 def pass_fields(weekly, pass_start, lesson_minutes=20):
     """Derived pass info: size by weekly frequency and the 5-week use-by date (guidance only)."""
     deadline = None
@@ -339,7 +376,7 @@ def coach_labels(db_or_conn):
     if isinstance(db_or_conn, sqlite3.Connection):
         row = db_or_conn.execute("SELECT value FROM metadata WHERE key='coach_labels'").fetchone()
     else:
-        with closing(sqlite3.connect(db_or_conn)) as conn:
+        with closing(connect(db_or_conn)) as conn:
             row = conn.execute("SELECT value FROM metadata WHERE key='coach_labels'").fetchone()
     return json.loads(row[0]) if row else None
 
@@ -440,7 +477,7 @@ def parse_export_range(query):
 def attendance_export_preview(db, query):
     """Preview current attendance; no payments, notes, balances, or change history."""
     start, end = parse_export_range(query)
-    with closing(sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+    with closing(sqlite3.connect(database_uri(db, "ro"), uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         rows = [
             {**dict(row), "deducted": bool(row["deducted"])}
@@ -1081,7 +1118,12 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None, import_
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--db", type=Path, default=BASE / "instance" / "demo.sqlite3")
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--db", type=Path, default=BASE / "instance" / "demo.sqlite3")
+    storage.add_argument("--persistent-db", type=Path,
+                         help="Use an existing DB on mounted persistent storage; a missing or inaccessible path is fatal.")
+    storage.add_argument("--initialize-persistent-db", type=Path,
+                         help="Explicitly create a synthetic fixture DB on mounted storage; staging initialization only.")
     parser.add_argument("--staff-demo", action="store_true",
                         help="Enable a loopback-only staff sign-in rehearsal with synthetic data.")
     parser.add_argument("--quick-codes", action="store_true",
@@ -1097,6 +1139,16 @@ def main():
                              "to interpret in the import preview. Read-only. Also via ONETENNIS_IMPORT_FILE "
                              "(e.g. a Render Secret File); on a public host free-text notes are not served.")
     args = parser.parse_args()
+    if args.initialize_persistent_db:
+        try:
+            validate_persistent_db(args.initialize_persistent_db, allow_missing=True)
+        except ValueError as error:
+            parser.error(str(error))
+        if args.initialize_persistent_db.exists():
+            parser.error(f"--initialize-persistent-db refuses to overwrite: {args.initialize_persistent_db}")
+        initialize(args.initialize_persistent_db)
+        print(f"가상 스테이징 DB를 명시적으로 초기화했습니다: {args.initialize_persistent_db}", flush=True)
+        return
     if args.quick_codes and not args.staff_demo:
         parser.error("--quick-codes requires --staff-demo")
     if args.import_file and not args.staff_demo:
@@ -1109,9 +1161,19 @@ def main():
             parser.error(f"--import-file not found: {args.import_file}")
     if args.import_file and looks_identified(args.import_file):
         parser.error("--import-file refused: it looks like it still contains phone numbers (run 마스킹.py first)")
-    initialize(args.db)
+    db_path = args.persistent_db or args.db
+    if args.persistent_db:
+        try:
+            validate_persistent_db(args.persistent_db)
+        except ValueError as error:
+            parser.error(str(error))
+        initialize(db_path, require_existing=True)
+        runtime_db = database_uri(db_path, "rw")
+    else:
+        initialize(db_path)
+        runtime_db = db_path
     if args.import_file:
-        seeded = seed_roster(args.db, read_import_file(args.import_file))
+        seeded = seed_roster(db_path, read_import_file(args.import_file))
         if seeded.get("skipped"):
             print("가명 명단은 이미 DB에 있음" + ("" if seeded.get("same") else " (다른 명단, 덮어쓰지 않음)"), flush=True)
         else:
@@ -1121,7 +1183,7 @@ def main():
     args.public_host = ((args.public_host or "").strip() or os.environ.get("ONETENNIS_PUBLIC_HOST")
                         or os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "").strip() or None
     bind = os.environ.get("ONETENNIS_BIND") or ("0.0.0.0" if args.public_host else "127.0.0.1")
-    with ThreadingHTTPServer((bind, args.port), make_handler(args.db, staff_demo=staff_demo,
+    with ThreadingHTTPServer((bind, args.port), make_handler(runtime_db, staff_demo=staff_demo,
                                                              public_host=args.public_host,
                                                              import_file=args.import_file)) as server:
         if args.public_host:

@@ -1,0 +1,23 @@
+services:
+  staging:
+    build: .
+    command:
+      - python3
+      - server.py
+      - --port
+      - "8000"
+      - --persistent-db
+      - /var/lib/onetennis/manager.sqlite3
+      - --staff-demo
+      - --quick-codes
+    environment:
+      ONETENNIS_BIND: 0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    volumes:
+      - persistence-staging:/var/lib/onetennis
+
+volumes:
+  persistence-staging:
+    name: onetennis-synthetic-persistence-staging
