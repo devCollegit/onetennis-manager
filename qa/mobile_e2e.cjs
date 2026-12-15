@@ -3,7 +3,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -43,11 +43,12 @@ async function startServer() {
         startup += chunk;
         const address = startup.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
         const coachCode = startup.match(/^\s*coach-a:\s*(\S+)\s*$/m)?.[1];
+        const coachBCode = startup.match(/^\s*coach-b:\s*(\S+)\s*$/m)?.[1];
         const adminCode = startup.match(/^\s*admin:\s*(\S+)\s*$/m)?.[1];
-        if (address && coachCode && adminCode) resolve({ address, coachCode, adminCode });
+        if (address && coachCode && coachBCode && adminCode) resolve({ address, coachCode, coachBCode, adminCode });
       });
     });
-    return { ...endpoints, cleanup };
+    return { ...endpoints, dbPath: path.join(directory, 'demo.sqlite3'), cleanup };
   } catch (error) {
     await cleanup();
     throw error;
@@ -146,6 +147,7 @@ async function runCase(browser, width) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.locator('#dates button[data-date="2026-12-16"]').tap();
     assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 16일 수요일');
+    await noHorizontalOverflow(page, width, 'selected date');
     await page.locator('form[data-slot="s3"][data-member="m1"]').waitFor({ state: 'visible' });
     assert.ok(await target.isHidden(), 'changing the day must swap the lesson list');
     assert.match(await page.locator('#slots h3').first().textContent(), /18:00–18:20/);
@@ -153,7 +155,9 @@ async function runCase(browser, width) {
     assert.ok(await page.locator('#dayBoard').isHidden());
     assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 14~18일');
     await noHorizontalOverflow(page, width, 'week board');
-    await page.locator('#weekBoard button[data-slot-open="s1"]').tap();
+    const groupLesson = page.locator('#weekBoard button[data-slot-open="s1"]');
+    await groupLesson.focus();
+    await groupLesson.press('Enter');
     assert.equal((await calendarDate.textContent()).trim(), '2026년 12월 14일 월요일');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'lesson-s1');
     await target.waitFor({ state: 'visible' });
@@ -424,6 +428,7 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await coach.locator('#importPreviewTab').isHidden());
     assert.ok(await coach.locator('#exportTab').isHidden());
     assert.ok(await coach.locator('#renewalPreviewTab').isHidden());
+    assert.ok(await coach.locator('#staffAccessTab').isHidden());
     const coachDueRequests=[];
     coach.on('request',r=>{const requestPath=new URL(r.url()).pathname;if(['/api/renewal-due','/api/renewal-history'].includes(requestPath))coachDueRequests.push(requestPath);});
     await coach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
@@ -431,9 +436,67 @@ async function runOperatorPreviewCase(browser, width) {
     assert.ok(await coach.locator('#renewalDue').isHidden());
     assert.ok(await coach.locator('#renewalHistory').isHidden());
     assert.deepEqual(coachDueRequests,[]);
-    console.log(`${width}px PASS: operator-only week/CSV reviews, renewal preview/cancel/explicit approval, persisted 14-day setting, cancel/confirm undo restores persisted 7 days, owner due-list 3→4→3, newest-first history only for owner; owner-only export preview, actual XLSX download, stale-date reset and reversed-range guidance; no overflow.`);
+
+    await membersTab.tap();
+    const transferable = admin.locator('#memberList article.member').filter({hasText:'가상회원 마루'});
+    await transferable.waitFor({state:'visible'});
+    const beforeMove = await transferable.textContent();
+    assert.match(beforeMove,/잔여 1회/);
+    assert.match(beforeMove,/결제 기록 있음/);
+    await transferable.getByRole('button',{name:'담당 코치 변경',exact:true}).tap();
+    const assignment = transferable.locator('form[data-member-assignment="m5"]');
+    await assignment.locator('select[name="coach"]').selectOption('coach-b');
+    admin.on('dialog',dialog=>dialog.accept());
+    await assignment.getByRole('button',{name:'담당 변경 저장',exact:true}).tap();
+    await admin.getByText('담당 코치를 코치 B로 변경했습니다.',{exact:true}).waitFor({state:'visible'});
+    const afterMove = await transferable.textContent();
+    assert.match(afterMove,/잔여 1회/);
+    assert.match(afterMove,/결제 기록 있음/);
+
+    await coach.reload();
+    await coach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
+    await coach.locator('#memberList').getByText('가상회원 마루',{exact:true}).waitFor({state:'detached'});
+    const movedCoach = await login('coach-b',server.coachBCode);
+    await movedCoach.getByRole('button',{name:'회원·수강권',exact:true}).tap();
+    const movedMember = movedCoach.locator('#memberList article.member').filter({hasText:'가상회원 마루'});
+    await movedMember.waitFor({state:'visible'});
+    assert.match(await movedMember.textContent(),/잔여 1회/);
+    assert.doesNotMatch(await movedMember.textContent(),/결제 기록 있음|담당 코치 변경/);
+    console.log(`${width}px PASS: operator-only reviews and export, renewal preview/approval/undo, owner due-list 3→4→3, history scope, and member reassignment across coach rosters with balance/payment unchanged; no overflow.`);
   } finally {
     try { await Promise.all(contexts.map(c=>c.close())); } finally { await server.cleanup(); }
+  }
+}
+
+async function runUnassignedCoachCase(browser) {
+  const server = await startServer();
+  let context;
+  try {
+    execFileSync(process.env.PYTHON || 'python3', [
+      '-c',
+      'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute("UPDATE members SET coach=\'coach-a\'"); db.execute("UPDATE slots SET coach=\'coach-a\'"); db.commit(); db.close()',
+      server.dbPath,
+    ]);
+    context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(7000);
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await page.goto(server.address);
+    const login = page.locator('#staffSignIn');
+    await login.getByLabel('체험 계정').selectOption('coach-b');
+    await login.getByLabel('체험 코드').fill(server.coachBCode);
+    await login.getByRole('button', { name: '로그인', exact: true }).tap();
+    await page.locator('#workArea').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: '레슨 시간표', exact: true }).tap();
+    await page.locator('#slots .empty').getByText('이 날짜에 표시할 수업이 없습니다.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '회원·수강권', exact: true }).tap();
+    assert.match(await page.locator('#dashboardScope').textContent(), /코치 B .*담당 회원 0명/);
+    await page.locator('#memberList .empty').getByText('표시할 회원이 없습니다.', { exact: true }).waitFor();
+    assert.deepEqual(pageErrors, [], 'no browser runtime errors for an unassigned coach');
+    console.log('390px PASS: unassigned coach receives an empty schedule and member roster.');
+  } finally {
+    try { await context?.close(); } finally { await server.cleanup(); }
   }
 }
 
@@ -546,6 +609,7 @@ async function runStaleCorrectionCase(browser, width) {
   try {
     const executablePath = process.env.CHROMIUM_EXECUTABLE;
     browser = await chromium.launch(executablePath ? { executablePath } : {});
+    await runUnassignedCoachCase(browser);
     for (const width of [320, 390]) {
       await runCase(browser, width);
       await runOperatorPreviewCase(browser, width);

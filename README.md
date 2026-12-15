@@ -65,6 +65,22 @@ node qa/mobile_e2e.cjs
 
 별도 Chromium을 사용하려면 `CHROMIUM_EXECUTABLE`에 실행 파일을 지정합니다. 설치된 Playwright 버전과 캐시된 Chromium 버전이 다를 때도 이미 받은 `~/Library/Caches/ms-playwright/chromium_headless_shell-*/…/chrome-headless-shell`을 지정하면 새로 내려받지 않고 실행할 수 있습니다. 이 테스트는 320·390px마다 새 로컬 서버와 임시 SQLite를 실행한 뒤 정리합니다. 코치 로그인과 담당 회원 표시, 조작 버튼 잘림·가로 스크롤, 그룹 수업에서 한 회원만 차감한 결과와 새로고침 후 유지를 검사합니다. 실제 iPhone 또는 Safari 검수와는 별개입니다.
 
+### 합성 회귀 검수와 저위험 UI PR 후보 판별
+
+```sh
+python3 -m unittest discover -q
+node test_assignment_browser.cjs
+node qa/pr_candidate_gate.test.cjs
+node qa/mobile_e2e.cjs
+node qa/operator_desk_e2e.cjs
+```
+
+브라우저 검수는 Playwright와 Chromium이 필요합니다(위 설치 절차). `qa/mobile_e2e.cjs`는 매 시나리오마다 새 임시 SQLite와 로컬 직원 시범 서버를 만들고 종료 시 파일과 서버를 정리합니다. 기본 가상 명단만 쓰며 공유 Render, 실제 명단, 운영 비밀 값에 연결하지 않습니다. 320·390px 날짜·가로 넘침, 그룹 레슨의 키보드 선택·초점, 출결·차감 격리, 미배정 코치의 빈 화면, 운영자 전용 화면, 가상 담당 코치 이동과 잔여·결제 상태 보존을 검사합니다. 집계 KPI는 `qa/operator_desk_e2e.cjs`, 담당 이동의 API/화면 규칙은 `test_assignment.py`와 `test_assignment_browser.cjs`에서도 합성 자료로 확인합니다.
+
+`qa/pr_candidate_gate.cjs <snapshot.json>`은 외부에서 신뢰된 기본 브랜치의 필수 검사 목록과 PR/검사 상태를 수집한 JSON 스냅샷을 판별합니다. 후보가 되려면 열린 PR, 병합 가능 상태, 기본 브랜치와 현재 head SHA 일치, 필수 검사 성공, 승인 완료, 초안 아님, 변경 파일이 `web/styles.css` 허용 목록에만 있어야 합니다. 이 엄격한 허용 목록은 워크플로·검사·권한·결제·DB·이관·차감 변경을 포함한 코드 변경을 제외합니다.
+
+이 판별기는 GitHub 상태를 직접 수집하지 않고 PR 코드도 실행하지 않으며, 후보 표시만 합니다. 스냅샷의 출처 검증은 호출자가 책임져야 합니다. 이 저장소에는 이 판별기를 실행하는 권한 높은 워크플로 또는 자동 병합이 없습니다. 보호·승인 정책과 배포 설정은 그대로 두며, 자동 배포와 분리 확인 및 사람의 검토 전에는 자동 병합하지 않습니다. Playwright 검수는 실제 iPhone/Safari 동작이나 운영 데이터에 대한 검증이 아닙니다.
+
 ### 다음 주 시간표 미리보기
 
 로컬 직원 접속 모드에서 운영자로 로그인한 뒤 **레슨 시간표 → 다음 주 미리보기**를 엽니다. 12월 21~25일의 가상 기본 일정을 표시합니다. 월요일에는 확인용으로 겹치는 일정이 들어 있어 코치·코트가 겹치는 경우를 볼 수 있습니다. 종료 시간과 다음 시작 시간이 같으면 겹침으로 보지 않습니다. 미리보기를 열어도 수업 등록, 출결, 차감은 바뀌지 않습니다.
