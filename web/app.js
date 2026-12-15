@@ -11,6 +11,7 @@ function applyCoachLabels(labels){
 }
 const DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
 function dateParts(iso){const [year,month,day]=iso.split("-").map(Number);return {year,month,day};}
+function dayLabel(iso){const d=DAYS.find(x=>x.date===iso);return d?dateParts(iso).month+"/"+dateParts(iso).day+"("+d.label+")":iso;}
 function fullDate(iso,label){const {year,month,day}=dateParts(iso);return year+"년 "+month+"월 "+day+"일 "+label+"요일";}
 function dateRange(first,last){
  const a=dateParts(first),b=dateParts(last);
@@ -236,6 +237,8 @@ const role=$("role");
 const staffSignIn=$("staffSignIn"), staffFeature=!browserMode&&!!staffSignIn;
 let staffMode=false, staffChecking=false;
 let date=DAYS[0].date, view="dashboard", state=null, busy=false, revision=0, memory=seed();
+// 주간 보기·대시보드에서 레슨 하나를 골라 들어오면 그 레슨만 먼저 보여 준다(#4). 날짜를 바꾸거나 "하루 전체 보기"를 누르면 해제.
+let focusSlot=null;
 const wideQuery=typeof window!=="undefined"&&typeof window.matchMedia==="function"?window.matchMedia("(min-width: 850px)"):null;
 let calendarMode=wideQuery?.matches?"week":"day", calendarModeChosen=false;
 let memberFilter="all", memberSort="name";
@@ -318,7 +321,7 @@ function showLocalStaff(){
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
 function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="dashboard";date=DAYS[0].date;memberEdit=null;assignmentEdit=null;passEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
+ showLocalStaff();++revision;state=null;view="dashboard";date=DAYS[0].date;focusSlot=null;memberEdit=null;assignmentEdit=null;passEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  memberFilter="all";memberSort="name";if($("memberSort"))$("memberSort").value="name";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
@@ -446,9 +449,14 @@ $("staffAccess")?.addEventListener("click",e=>{
 function closeWeekPreview(){
  weekEpoch++;weekOpen=false;weekData=null;weekError=false;
 }
-function weekDay(iso){
+function weekDay(iso,withYear){
  const d=new Date(iso+"T00:00:00Z");
- return Number.isNaN(d.valueOf())?iso:new Intl.DateTimeFormat("ko-KR",{timeZone:"UTC",month:"numeric",day:"numeric",weekday:"short"}).format(d);
+ return Number.isNaN(d.valueOf())?iso:new Intl.DateTimeFormat("ko-KR",{timeZone:"UTC",...(withYear?{year:"numeric"}:{}),month:"numeric",day:"numeric",weekday:"short"}).format(d);
+}
+// 미리보기 기간은 연도까지. 연도가 넘어가면 양쪽 모두 연도를 쓴다.
+function previewRange(start,end){
+ const a=dateParts(start),b=dateParts(end);
+ return weekDay(start,true)+" ~ "+weekDay(end,a.year!==b.year);
 }
 function weekEnd(time,duration){
  const [h,m]=time.split(":").map(Number), end=60*h+m+duration;
@@ -465,7 +473,7 @@ function renderWeekPreview(){
  if(weekError){status.textContent="미리보기를 불러오지 못했습니다. 닫은 뒤 다시 열어 주세요.";rows.replaceChildren();return;}
  if(!weekData){status.textContent="다음 주 가상 일정을 불러오는 중입니다.";rows.replaceChildren();return;}
  const entries=weekData.entries, count=entries.filter(e=>e.conflicts.length).length;
- status.textContent=weekDay(weekData.weekStart)+" ~ "+weekDay(weekData.weekEnd)+" · 가상 일정 "+entries.length+"건 · 겹치는 일정 "+count+"건";
+ status.textContent=previewRange(weekData.weekStart,weekData.weekEnd)+" · 가상 일정 "+entries.length+"건 · 겹치는 일정 "+count+"건";
  const index=new Map(entries.map(e=>[e.id,e]));
  rows.innerHTML=entries.length?'<ol class="week-preview-list">'+entries.map(e=>{
    const notes=e.conflicts.map(c=>{
@@ -834,7 +842,8 @@ function clearRenewalDue(){++dueEpoch;duePhase="idle";dueData=null;}
 function renderRenewalDue(){
  const stat=$("renewalDueStatus"), rows=$("renewalDueRows"), retry=$("renewalDueRefresh");
  if(!stat||!rows||!retry)return;
- const visible=canManageStaff()&&view==="members";
+ // 미기록 처리 목록으로 들어왔을 때는 재등록 명단이 먼저 나오지 않게 숨긴다(#1).
+ const visible=canManageStaff()&&view==="members"&&memberFilter!=="pending";
  show("renewalDue",visible);show("renewalDueRows",visible&&!!dueData?.members.length);
  retry.disabled=duePhase==="loading";
  rows.innerHTML="";
@@ -884,7 +893,12 @@ function renderMembers(){
  const filters=$("memberFilters");
  if(filters){filters.hidden=!admin;if(admin)filters.innerHTML=MEMBER_FILTERS.map(([k,l])=>{const n=(state.members??[]).filter(m=>memberMatchesFilter(m,k)).length;return '<button type="button" data-member-filter="'+k+'" aria-pressed="'+(memberFilter===k)+'">'+l+' <b>'+n+'</b></button>';}).join("");}
  const matches=sortMembers((state?.members??[]).filter(m=>m.id===memberEdit?.id||m.id===assignmentEdit?.id||(m.name.toLocaleLowerCase("ko").includes(query)&&memberMatchesFilter(m,memberFilter))));
- if(scopeLabel&&admin)scopeLabel.textContent="운영자 체험 · 전체 회원 "+(state.members??[]).length+"명 중 "+matches.length+"명 표시 · 결제 여부 표시";
+ if(scopeLabel&&admin){
+  const pendingEntries=(state.slots??[]).reduce((n,s)=>n+s.members.filter(m=>m.status==="pending").length,0);
+  scopeLabel.textContent=memberFilter==="pending"&&!query
+   ?"출결 미기록 "+pendingEntries+"건 · 회원 "+matches.length+"명 · "+dateRange(DAYS[0].date,DAYS.at(-1).date)+" · 전체 코치 · 날짜·시각을 누르면 그 수업으로 이동"
+   :"운영자 체험 · 전체 회원 "+(state.members??[]).length+"명 중 "+matches.length+"명 표시 · 결제 여부 표시";
+ }
  $("memberList").innerHTML=!state?'<p class="empty">회원 목록을 불러오는 중입니다.</p>':!matches.length?'<p class="empty">'+(query?"검색에 맞는 회원이 없습니다.":memberFilter!=="all"?"이 조건에 맞는 회원이 없습니다.":"표시할 회원이 없습니다.")+'</p>':matches.map(m=>{
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
@@ -893,7 +907,7 @@ function renderMembers(){
   const tools='<button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>메모 수정</button>'+
    (admin?'<button class="secondary" type="button" data-edit-pass="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>새 수강권 시작</button>':'')+
    (staffMode&&admin&&m.assignmentEditable===true?'<button class="secondary" type="button" data-edit-assignment="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>담당 코치 변경</button>':'');
-  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div class="member-id"><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em>':'')+'</p><p class="pass-line">주'+pass.weekly+'회 '+pass.minutes+'분 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
+  return '<article class="member'+(facts.zero?' member-zero':'')+'"><div class="member-id"><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em> '+(state?.slots??[]).filter(s=>s.members.some(x=>x.id===m.id&&x.status==="pending")).map(s=>'<button type="button" class="link-btn" data-member-lesson="'+esc(s.id)+'" data-date="'+esc(s.date)+'">'+esc(dayLabel(s.date)+' '+s.time)+'</button>').join(" "):'')+'</p><p class="pass-line">주'+pass.weekly+'회 '+pass.minutes+'분 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
    '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p></div>'+renderAssignment(m)+'<div class="member-tools">'+tools+'</div>'+
    (editing?'<form class="member-form member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':'')+
    renderPass(m)+renderAssignmentForm(m)+'</article>';
@@ -924,14 +938,15 @@ function renderDashboard(){
  const today=DAYS[0], todays=daySlots(slots,today.date), c=dashboardCounts(members);
  const todayPending=todays.reduce((n,s)=>n+s.members.filter(m=>m.status==="pending").length,0);
  if(scope)scope.textContent=(admin?"운영자 · 전체 회원 "+members.length+"명":(COACH[state.role]||"코치")+" · 담당 회원 "+members.length+"명")+" · 기준일 "+fullDate(today.date,today.label)+" (가상 데이터)";
- const kpis=[["pending","출결 미기록",c.pending,"명",c.pending>0],["due","재등록 예정",c.due,"명",c.due>0],["zero","잔여 0회",c.zero,"명",c.zero>0],["low","잔여 1회 이하",c.low,"명",false]];
+ const pendingEntries=slots.reduce((n,s)=>n+s.members.filter(m=>m.status==="pending").length,0);
+ const kpis=[["pending","출결 미기록",pendingEntries,"건",pendingEntries>0,"회원 "+c.pending+"명 · "+dateRange(DAYS[0].date,DAYS.at(-1).date)+(admin?" · 전체":" · 담당")],["due","재등록 예정",c.due,"명",c.due>0],["zero","잔여 0회",c.zero,"명",c.zero>0],["low","잔여 1회 이하",c.low,"명",false]];
  if(admin)kpis.splice(2,0,["unpaid","결제 확인 필요",c.unpaid,"명",c.unpaid>0]);
  const week=DAYS.map(d=>{const l=daySlots(slots,d.date);const p=l.reduce((n,s)=>n+s.members.filter(m=>m.status==="pending").length,0);return '<button type="button" data-dash-date="'+d.date+'"'+(d.date===today.date?' aria-current="date"':'')+'><span>'+d.label+'</span><strong>'+dateParts(d.date).day+'</strong><small>'+(l.length?'수업 '+l.length+(p?'<br>미기록 '+p:''):'없음')+'</small></button>';}).join("");
- const lessons=todays.length?todays.map(s=>{const p=s.members.filter(m=>m.status==="pending").length;return '<button type="button" class="dash-lesson" data-dash-slot="'+esc(s.id)+'" data-date="'+today.date+'"><strong>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+'</strong><span>'+esc(s.title)+' <small>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</small></span><em class="'+(p?'flag':'ok')+'">'+(p?'미기록 '+p+'명':'출결 완료')+'</em></button>';}).join(""):'<p class="empty">오늘 수업이 없습니다.</p>';
+ const lessons=todays.length?todays.map(s=>{const p=s.members.filter(m=>m.status==="pending").length;return '<button type="button" class="dash-lesson" data-dash-slot="'+esc(s.id)+'" data-date="'+today.date+'"><strong>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+'</strong><span>'+esc(s.title)+' <small>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</small></span><em class="'+(p?'flag':'ok')+'">'+(p?'미기록 '+p+'건':'출결 완료')+'</em></button>';}).join(""):'<p class="empty">오늘 수업이 없습니다.</p>';
  const watch=sortMembers(members.filter(m=>{const f=memberFacts(m);return f.zero||f.low||f.unpaid||f.due;})).slice(0,6);
  const watchRows=watch.length?watch.map(m=>{const f=memberFacts(m), pass=passInfo(m), tags=[f.zero?'잔여 0회':f.low?'잔여 '+m.remaining+'회':'',f.unpaid?'결제 확인 필요':'',f.due?'재등록 '+(m.nextRenewal||'').slice(5):''].filter(Boolean);return '<button type="button" class="dash-member" data-dash-member="'+esc(m.name)+'"><strong>'+esc(m.name)+'</strong><span>'+esc(COACH[m.coach]||m.coach)+' · 주'+pass.weekly+'회 '+pass.minutes+'분</span><em>'+tags.map(esc).join(' · ')+'</em></button>';}).join(""):'<p class="empty">주의가 필요한 회원이 없습니다.</p>';
- box.innerHTML='<div class="dash-kpis">'+kpis.map(([k,l,n,u,hot])=>'<button type="button" data-ops-filter="'+k+'" class="'+(hot?'alert':'')+'"><strong>'+n+'<small>'+u+'</small></strong><span>'+l+'</span></button>').join("")+'</div>'+
-  '<div class="dash-grid"><section class="dash-card"><h3>오늘 수업 <small>'+todays.length+'건'+(todayPending?' · 미기록 '+todayPending+'명':'')+'</small></h3><div class="dash-lessons">'+lessons+'</div><button type="button" class="secondary" data-dash-view="schedule">시간표 전체 보기</button></section>'+
+ box.innerHTML='<div class="dash-kpis">'+kpis.map(([k,l,n,u,hot,sub])=>'<button type="button" data-ops-filter="'+k+'" class="'+(hot?'alert':'')+'"><strong>'+n+'<small>'+u+'</small></strong><span>'+l+'</span>'+(sub?'<small class="kpi-sub">'+esc(sub)+'</small>':'')+'</button>').join("")+'</div>'+
+  '<div class="dash-grid"><section class="dash-card"><h3>오늘 수업 <small>'+todays.length+'건'+(todayPending?' · 미기록 '+todayPending+'건':'')+'</small></h3><div class="dash-lessons">'+lessons+'</div><button type="button" class="secondary" data-dash-view="schedule">시간표 전체 보기</button></section>'+
   '<section class="dash-card"><h3>이번 주 <small>'+dateRange(DAYS[0].date,DAYS.at(-1).date)+'</small></h3><div class="dash-week">'+week+'</div></section>'+
   '<section class="dash-card"><h3>주의 회원 <small>잔여·결제·재등록</small></h3><div class="dash-members">'+watchRows+'</div><button type="button" class="secondary" data-dash-view="members">회원 전체 보기</button></section></div>';
 }
@@ -967,7 +982,10 @@ function render(){
  const stats=active.flatMap(s=>s.members);
  if($("deductPolicy"))$("deductPolicy").textContent=DEDUCT_POLICY_NOTE;
  $("metrics").innerHTML=[["수업",active.length],["미기록",stats.filter(m=>m.status==="pending").length],["차감 처리",stats.filter(m=>m.deducted).length]].map(([a,b])=>'<div class="metric">'+a+'<strong>'+b+'건</strong></div>').join("");
- $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': active.map(s=>'<article class="slot" id="lesson-'+esc(s.id)+'" tabindex="-1"><div class="slot-head"><div><h3>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
+ if(focusSlot&&!active.some(s=>s.id===focusSlot))focusSlot=null;
+ const shown=focusSlot?active.filter(s=>s.id===focusSlot):active;
+ const focusBar=focusSlot?(()=>{const s=shown[0];return '<div class="focus-bar" role="status"><div><strong>'+esc(fullDate(date,selectedDay.label))+'</strong><span>'+esc(s.time+'–'+endTime(s.time,s.duration)+' · '+s.court+' · '+(COACH[s.coach]||s.coach))+'</span></div><button type="button" class="secondary" data-show-day>하루 전체 보기 ('+active.length+'건)</button></div>';})():"";
+ $("slots").innerHTML=!state ? '<p class="empty">시간표를 불러오는 중입니다.</p>' : !active.length?'<p class="empty">이 날짜에 표시할 수업이 없습니다.</p>': focusBar+shown.map(s=>'<article class="slot" id="lesson-'+esc(s.id)+'" tabindex="-1"><div class="slot-head"><div><h3>'+esc(s.time)+'–'+esc(endTime(s.time,s.duration))+' · '+esc(s.title)+'</h3><p>'+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'</p></div><span class="pill">'+esc(s.duration)+'분</span></div>'+s.members.map(m=>{
    const id=esc(s.id+"-"+m.id);
    const draft=drafts.get(rowKey(s.id,m.id)), edit=draft??m;
    return '<form class="person" data-attendance data-slot="'+esc(s.id)+'" data-member="'+esc(m.id)+'"><div><strong>'+esc(m.name)+'</strong><p>잔여 <b>'+esc(m.remaining)+'</b>회 · '+(m.deducted?'1회 차감됨':'차감 없음')+'</p><small class="draft-note" aria-live="polite" aria-atomic="true">'+esc(draftNote(m,draft))+'</small></div><select aria-label="'+esc(m.name)+' 출결" name="status">'+Object.entries(STATUS).map(([k,v])=>'<option value="'+k+'" '+(k===edit.status?'selected':'')+'>'+v+'</option>').join("")+'</select><label for="'+id+'"><input id="'+id+'" type="checkbox" name="deducted" '+(edit.deducted?'checked':'')+'> 1회 차감</label><button type="submit" class="save">저장</button></form>';
@@ -1008,14 +1026,25 @@ role.addEventListener("change",()=>{
 const memberList=$("memberList");
 if($("memberSearch"))$("memberSearch").addEventListener("input",()=>{if(!busy)renderMembers();});
 $("memberSort")?.addEventListener("change",e=>{memberSort=e.target.value;if(!busy)renderMembers();});
-$("memberFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-member-filter]");if(!b||busy)return;memberFilter=b.dataset.memberFilter;renderMembers();});
+$("memberFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-member-filter]");if(!b||busy)return;memberFilter=b.dataset.memberFilter;renderMembers();renderRenewalDue();});
 function openMembersFiltered(filter,search){memberFilter=filter||"all";if($("memberSearch"))$("memberSearch").value=search||"";switchView("members");if(!search)$("memberFilters")?.querySelector("[aria-pressed=true]")?.focus();}
+$("memberList")?.addEventListener("click",e=>{
+ const b=e.target.closest("[data-member-lesson]");
+ if(!b||busy)return;
+ date=b.dataset.date;calendarMode="day";calendarModeChosen=true;focusSlot=b.dataset.memberLesson;switchView("schedule");$("lesson-"+focusSlot)?.focus();
+});
 $("dashboardBody")?.addEventListener("click",e=>{
  if(busy)return;
  const t=e.target;
- const f=t.closest("[data-ops-filter]");if(f?.dataset?.opsFilter){openMembersFiltered(f.dataset.opsFilter);return;}
+ const f=t.closest("[data-ops-filter]");if(f?.dataset?.opsFilter){
+  if(f.dataset.opsFilter==="pending"&&state?.role!=="admin"){
+   // 코치는 회원 필터가 없으므로 미기록이 있는 첫 날짜의 시간표로 보낸다.
+   const first=DAYS.find(d=>daySlots(state?.slots??[],d.date).some(s=>s.members.some(m=>m.status==="pending")));
+   date=(first??DAYS[0]).date;calendarMode="day";calendarModeChosen=true;focusSlot=null;switchView("schedule");return;
+  }
+  openMembersFiltered(f.dataset.opsFilter);return;}
  const d=t.closest("[data-dash-date]");if(d?.dataset?.dashDate){date=d.dataset.dashDate;calendarMode="day";calendarModeChosen=true;switchView("schedule");return;}
- const l=t.closest("[data-dash-slot]");if(l?.dataset?.dashSlot){date=l.dataset.date;calendarMode="day";calendarModeChosen=true;switchView("schedule");$("lesson-"+l.dataset.dashSlot)?.focus();return;}
+ const l=t.closest("[data-dash-slot]");if(l?.dataset?.dashSlot){date=l.dataset.date;calendarMode="day";calendarModeChosen=true;focusSlot=l.dataset.dashSlot;switchView("schedule");$("lesson-"+l.dataset.dashSlot)?.focus();return;}
  const m=t.closest("[data-dash-member]");if(m?.dataset?.dashMember){openMembersFiltered("all",m.dataset.dashMember);return;}
  const v=t.closest("[data-dash-view]");if(v?.dataset?.dashView)switchView(v.dataset.dashView);
 });
@@ -1140,10 +1169,16 @@ $("calendarMode")?.addEventListener("click",e=>{
 $("weekBoard")?.addEventListener("click",e=>{
  const button=e.target.closest("[data-slot-open]");
  if(!button||busy)return;
- date=button.dataset.date;calendarMode="day";clear();render();
+ date=button.dataset.date;calendarMode="day";focusSlot=button.dataset.slotOpen;clear();render();
  $("lesson-"+button.dataset.slotOpen)?.focus();
 });
-$("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;clear();render();$("dates").querySelector("[aria-pressed=true]")?.focus();}});
+$("dates").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-date]");if(b){date=b.dataset.date;focusSlot=null;clear();render();$("dates").querySelector("[aria-pressed=true]")?.focus();}});
+$("slots").addEventListener("click",e=>{
+ const b=e.target.closest("[data-show-day]");
+ if(!b||busy)return;
+ const was=focusSlot;focusSlot=null;render();
+ $("lesson-"+was)?.focus();
+});
 $("slots").addEventListener("change",e=>{
  const form=e.target.closest("[data-attendance]");if(!form)return;
  if(e.target.name==="status"&&Object.prototype.hasOwnProperty.call(DEDUCT_DEFAULT,e.target.value))form.elements.deducted.checked=DEDUCT_DEFAULT[e.target.value];

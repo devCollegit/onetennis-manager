@@ -13,7 +13,7 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
  ui.role.value="admin";ui.staffRole.value="coach-a";ui.staffSignIn.elements=[ui.staffRole,ui.staffCode];
  ui.exportStart.value=ui.exportStart.defaultValue="2026-12-14";ui.exportEnd.value=ui.exportEnd.defaultValue="2026-12-18";
  const downloads=[];
- const calls=[];let noteExpires=false, finishPreview, finishDue, denyRenewal=false, restored=false;
+ const calls=[];let noteExpires=false, crossYear=false, finishPreview, finishDue, denyRenewal=false, restored=false;
  const answer=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
  const fetch=async(url,opt)=>{
   calls.push([url,opt]);
@@ -47,6 +47,7 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
    {line:2,id:"m1",name:"가상회원 가람",status:"duplicate",issues:["existing_id"]},
    {line:3,id:"bad",name:"",status:"invalid",issues:["required"]},
   ]}));});
+  if(url==="api/week-preview"&&crossYear)return answer(200,{weekStart:"2026-12-29",weekEnd:"2027-01-02",entries:[]});
   if(url==="api/week-preview")return answer(200,{weekStart:"2026-12-21",weekEnd:"2026-12-25",entries:[
    {id:"preview-1",date:"2026-12-21",time:"18:00",duration:40,court:"1코트",coach:"coach-a",title:"입문 그룹 레슨",conflicts:[
     {resource:"court",otherId:"preview-2",otherSource:"projection"},
@@ -63,7 +64,7 @@ function boot(mode,cap,{initialRole="coach-a",undoFixture=false}={}){
  const document={documentElement:{dataset:{mode}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[],body:{append(){}},createElement:()=>({click(){downloads.push(this.download);},remove(){}})};
  vm.runInNewContext(app,{document,fetch,URLSearchParams,URL,localStorage:{getItem:()=>null,setItem(){}},
   window:{confirm:()=>true,setTimeout(fn){fn();}}});
- return {ui,calls,downloads,finishPreview(){finishPreview();},finishDue(){finishDue();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;}};
+ return {ui,calls,downloads,finishPreview(){finishPreview();},finishDue(){finishDue();},beginExpiry(){noteExpires=true;},expireRenewal(){denyRenewal=true;},crossYear(v=true){crossYear=v;}};
 }
 const submit={preventDefault(){}};
 (async()=>{
@@ -141,6 +142,11 @@ const submit={preventDefault(){}};
  assert.equal(owner.calls.at(-1)[1].method,undefined);
  assert.equal(owner.ui.weekPreview.hidden,false);
  assert.match(owner.ui.weekPreviewStatus.textContent,/가상 일정 2건 · 겹치는 일정 2건/);
+ // #5: 미리보기 기간은 연도까지 표시. 같은 해면 시작에만, 해가 바뀌면 양쪽 모두.
+ assert.match(owner.ui.weekPreviewStatus.textContent,/^2026\. 12\. 21\. \(월\) ~ 12\. 25\. \(금\)/);
+ await owner.ui.weekPreviewToggle.events.click();owner.crossYear();await owner.ui.weekPreviewToggle.events.click();await tick();
+ assert.match(owner.ui.weekPreviewStatus.textContent,/^2026\. 12\. 29\. \(화\) ~ 2027\. 1\. 2\. \(토\)/);
+ await owner.ui.weekPreviewToggle.events.click();owner.crossYear(false);await owner.ui.weekPreviewToggle.events.click();await tick();
  assert.match(owner.ui.weekPreviewRows.innerHTML,/코트 겹침 · 미리보기 18:20–18:40 겹침 예시/);
  assert.match(owner.ui.weekPreviewRows.innerHTML,/코치 겹침 · 이미 등록된 수업 18:35–18:55 · 2코트 · 코치 A/);
  assert.match(owner.ui.weekPreviewRows.innerHTML,/18:00–18:40/);

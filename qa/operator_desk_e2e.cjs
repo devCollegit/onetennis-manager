@@ -12,6 +12,24 @@ const { chromium } = require('playwright'); const assert=require('assert'); cons
  const cards=await page.$$eval('#dashboardBody .dash-kpis button',bs=>bs.map(b=>b.textContent.trim()));
  console.log('cards',cards);
  await page.screenshot({path:(process.argv[2]||'/tmp')+'/desk_home_1280.png'});
+ // #1: 미기록은 출결 건수와 회원 수를 구분하고 기간·범위를 적는다 (가상: 7건 · 회원 4명, 가상회원 가람은 2수업)
+ const pendingCard=await page.$eval('#dashboardBody .dash-kpis button[data-ops-filter="pending"]',b=>b.textContent.replace(/\s+/g,' ').trim());
+ assert.match(pendingCard,/^7건출결 미기록회원 4명 · 2026년 12월 14~18일 · 전체$/,pendingCard);
+ assert.match(await page.$eval('#dashboardBody .dash-lesson em',e=>e.textContent),/미기록 2건/);
+ await page.click('#dashboardBody .dash-kpis button[data-ops-filter="pending"]');
+ await page.waitForSelector('#members:not([hidden])');
+ assert.match(await page.$eval('#memberScope',e=>e.textContent),/^출결 미기록 7건 · 회원 4명 · 2026년 12월 14~18일 · 전체 코치/);
+ assert.ok(await page.$eval('#renewalDue',e=>e.hidden),'renewal list must not lead the pending work list');
+ const firstTop=await page.$eval('#memberList .member',e=>e.getBoundingClientRect().top); assert.ok(firstTop<900,'pending members are on the first screen: '+firstTop);
+ const garam=await page.$$eval('#memberList .member',cs=>cs.find(c=>c.textContent.includes('가상회원 가람')).querySelectorAll('[data-member-lesson]').length);
+ assert.equal(garam,2,'two pending lessons link from the member row');
+ await page.click('#memberList [data-member-lesson="s3"]');
+ await page.waitForSelector('#schedule:not([hidden]) #slots .focus-bar');
+ assert.equal(await page.$$eval('#slots article.slot',a=>a.length),1);
+ assert.match(await page.$eval('#slots .focus-bar',e=>e.textContent),/2026년 12월 16일 수요일/);
+ await page.click('[data-view="members"]'); await page.click('#memberFilters [data-member-filter="all"]');
+ assert.ok(!(await page.$eval('#renewalDue',e=>e.hidden)),'renewal list comes back outside the pending filter');
+ await page.click('[data-view="dashboard"]');
  await page.click('#dashboardBody .dash-kpis button[data-ops-filter="zero"]');
  await page.waitForSelector('#members:not([hidden])');
  const names=await page.$$eval('#memberList .member>div:first-child>strong',ns=>ns.map(n=>n.textContent));
@@ -30,6 +48,11 @@ const { chromium } = require('playwright'); const assert=require('assert'); cons
  await page.waitForSelector('#dashboardBody .dash-kpis button');
  const coachKpis=await page.$$eval('#dashboardBody .dash-kpis button',bs=>bs.map(b=>b.dataset.opsFilter));
  assert.ok(!coachKpis.includes('unpaid'),'coach dashboard hides payment KPI');
+ assert.match(await page.$eval('#dashboardBody .dash-kpis button[data-ops-filter="pending"]',b=>b.textContent.replace(/\s+/g,' ')),/^3건출결 미기록회원 2명 · 2026년 12월 14~18일 · 담당$/);
+ await page.click('#dashboardBody .dash-kpis button[data-ops-filter="pending"]');
+ await page.waitForSelector('#schedule:not([hidden])');
+ assert.equal(await page.$eval('#calendarDate',e=>e.textContent.trim()),'2026년 12월 14일 월요일','coach pending card opens the first day with pending work');
+ await page.click('[data-view="dashboard"]');
  await page.click('#dashboardBody [data-dash-view="members"]'); await page.waitForSelector('#members:not([hidden])');
  assert.ok(await page.$eval('#memberFilters',e=>e.hidden));
  const hw=await page.$eval('#memberTableHead',e=>e.hidden); assert.ok(hw);

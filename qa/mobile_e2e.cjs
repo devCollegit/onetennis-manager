@@ -209,6 +209,25 @@ async function runOperatorPreviewCase(browser, width) {
       return page;
     }
     const admin = await login('admin', server.adminCode);
+    // #4: 주간 보기에서 레슨 하나를 고르면 그 레슨만 먼저 보이고, "하루 전체 보기"로 나머지를 연다.
+    await admin.locator('#calendarMode button[data-mode-view="week"]').tap();
+    await admin.locator('#weekBoard button[data-slot-open="s1"]').tap();
+    const focusBar = admin.locator('#slots .focus-bar');
+    await focusBar.waitFor({state:'visible'});
+    assert.match(await focusBar.textContent(), /2026년 12월 14일 월요일.*18:00–18:40 · 1코트 · 코치 A/);
+    assert.equal(await admin.locator('#slots article.slot').count(), 1, 'only the chosen lesson first');
+    assert.ok(await admin.locator('#lesson-s2').isHidden(), 'other lesson forms are not on screen');
+    await noHorizontalOverflow(admin, width, 'focused lesson');
+    await admin.locator('#slots form[data-slot="s1"][data-member="m2"] select[name=status]').selectOption('absent');
+    await admin.locator('#slots [data-show-day]').tap();
+    assert.equal(await admin.locator('#slots article.slot').count(), 2, '하루 전체 보기 restores the full day');
+    assert.equal(await admin.locator('#slots form[data-slot="s1"][data-member="m2"] select[name=status]').inputValue(), 'absent', 'unsaved draft survives the switch');
+    assert.equal(await admin.locator('#slots form[data-slot="s2"][data-member="m3"] select[name=status]').inputValue(), 'pending', 'other lesson untouched');
+    assert.equal(await admin.locator('#slots .focus-bar').count(), 0);
+    await admin.locator('#dates button[data-date="2026-12-16"]').tap();
+    await admin.locator('#lesson-s3').waitFor({state:'visible'});
+    assert.equal(await admin.locator('#slots .focus-bar').count(), 0, 'changing the day clears the focus');
+    await admin.locator('#dates button[data-date="2026-12-14"]').tap();
     const requests = [];
     admin.on('request',r=>{
       const pathname = new URL(r.url()).pathname;
