@@ -65,7 +65,10 @@ class AssignmentTest(unittest.TestCase):
         self.assertFalse(self.members(before)["m1"]["assignmentEditable"])
         status, after, _ = self.call("/api/member-assignment", {"memberId": "m5", "coach": "coach-b"}, admin)
         self.assertEqual(200, status)
+        self.assertNotEqual(self.members(before)["m5"]["scheduleRevision"],
+                            self.members(after)["m5"]["scheduleRevision"])
         self.members(before)["m5"]["coach"] = "coach-b"
+        self.members(before)["m5"]["scheduleRevision"] = self.members(after)["m5"]["scheduleRevision"]
         self.assertEqual(before, after)
         self.assertEqual(after, self.call("/api/session", cookie=admin)[1])
         self.assertNotIn("m5", self.members(self.call("/api/session", cookie=coach_a)[1]))

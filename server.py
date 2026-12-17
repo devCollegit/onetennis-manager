@@ -3,6 +3,7 @@
 import argparse
 import os
 import csv
+import hashlib
 import io
 import json
 import re
@@ -72,6 +73,23 @@ CREATE TABLE IF NOT EXISTS pass_history (
     added INTEGER NOT NULL, remaining_after INTEGER NOT NULL, paid INTEGER NOT NULL,
     changed_at TEXT NOT NULL, lesson_minutes INTEGER NOT NULL DEFAULT 20
 )"""
+
+SCHEDULE_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS member_schedules (
+        member_id TEXT PRIMARY KEY REFERENCES members(id), schedule TEXT NOT NULL, revision TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS schedule_lessons (
+        member_id TEXT NOT NULL, slot_id TEXT NOT NULL, number INTEGER NOT NULL,
+        PRIMARY KEY(member_id, slot_id), UNIQUE(member_id, number),
+        FOREIGN KEY(slot_id, member_id) REFERENCES attendance(slot_id, member_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS schedule_created_slots (
+        slot_id TEXT PRIMARY KEY REFERENCES slots(id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS schedule_requests (
+        request_id TEXT PRIMARY KEY, digest TEXT NOT NULL
+    )""",
+)
 
 # (id, name, coach, remaining, next_renewal, paid, weekly, pass_start, lesson_minutes)
 MEMBERS = [
@@ -262,9 +280,11 @@ def get_week_preview(db):
 
 
 class ApiError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, *, details=None, code=None):
         super().__init__(message)
         self.status = status
+        self.details = details
+        self.code = code
 
 
 def connect(db):
@@ -303,11 +323,15 @@ def initialize(db):
                 conn.execute("ALTER TABLE pass_history ADD COLUMN lesson_minutes INTEGER NOT NULL DEFAULT 20")
             if "pass_history" not in objects:
                 conn.execute(PASS_HISTORY_SCHEMA)
+            for statement in SCHEDULE_SCHEMA:
+                conn.execute(statement)
             return
         for statement in SCHEMA.split(";"):
             if statement.strip():
                 conn.execute(statement)
         conn.execute(PASS_HISTORY_SCHEMA)
+        for statement in SCHEDULE_SCHEMA:
+            conn.execute(statement)
         conn.execute("INSERT INTO metadata VALUES ('one_tennis_demo_schema', '1')")
         conn.executemany(
             "INSERT INTO members (id,name,coach,remaining,next_renewal,paid,weekly,pass_start,lesson_minutes) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -344,6 +368,29 @@ def coach_labels(db_or_conn):
     return json.loads(row[0]) if row else None
 
 
+def effective_schedule_revision(conn, member, now=None):
+    row = conn.execute("""SELECT m.id,m.name,m.coach,m.weekly,m.lesson_minutes,s.revision
+                          FROM members m LEFT JOIN member_schedules s ON s.member_id=m.id
+                          WHERE m.id=?""", (member,)).fetchone()
+    if row is None:
+        return None
+    if now is None:
+        now = datetime.now(KST).replace(tzinfo=None)
+    lessons = []
+    for lesson in conn.execute("""
+        SELECT s.id,s.date,s.time,s.duration,s.court,s.coach,a.status,a.deducted,l.number,
+               (SELECT count(*) FROM attendance_history h WHERE h.slot_id=s.id AND h.member_id=a.member_id) AS history_count
+        FROM attendance a JOIN slots s ON s.id=a.slot_id
+        LEFT JOIN schedule_lessons l ON l.slot_id=a.slot_id AND l.member_id=a.member_id
+        WHERE a.member_id=? ORDER BY s.id
+    """, (member,)):
+        values = list(lesson)
+        values.append(datetime.fromisoformat(lesson["date"] + "T" + lesson["time"]) <= now)
+        lessons.append(values)
+    content = json.dumps([list(row), lessons], ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
 def make_state(conn, role, *, include_assignment=False):
     show_assignment = include_assignment and role == "admin"
     member_filter = "" if role == "admin" else " WHERE coach = ?"
@@ -363,6 +410,23 @@ def make_state(conn, role, *, include_assignment=False):
         )
     ]
     allowed = {member["id"]: member for member in members}
+    for member in members:
+        schedule = conn.execute("SELECT schedule,revision FROM member_schedules WHERE member_id=?",
+                                (member["id"],)).fetchone()
+        member["schedule"] = json.loads(schedule["schedule"]) if schedule else None
+        member["scheduleRevision"] = effective_schedule_revision(conn, member["id"])
+        member["lessons"] = [
+            {"number": row["number"], "date": row["date"], "time": row["time"],
+             "duration": row["duration"], "court": row["court"], "coach": row["coach"],
+             "slotId": row["id"], "status": row["status"]}
+            for row in conn.execute("""
+                SELECT s.*, a.status, l.number FROM schedule_lessons l
+                JOIN slots s ON s.id=l.slot_id
+                JOIN attendance a ON a.slot_id=l.slot_id AND a.member_id=l.member_id
+                WHERE l.member_id=? AND (?='admin' OR s.coach=?)
+                ORDER BY l.number
+            """, (member["id"], role, role))
+        ]
     slots = []
     for row in conn.execute(
         "SELECT * FROM slots" + member_filter + " ORDER BY date,time,id", params
@@ -619,6 +683,224 @@ def save_member_assignment(db, role, data, *, include_assignment=False, on_reass
     if previous is not None and on_reassignment:
         on_reassignment(member, previous, coach)
     return state
+
+
+KST = timezone(timedelta(hours=9))
+
+
+def parse_member_schedule(data, *, save):
+    required = {"memberId", "name", "coach", "startDate", "weekly", "minutes", "court",
+                "days", "expectedRevision"} | ({"requestId"} if save else set())
+    if not isinstance(data, dict) or not required <= data.keys() or set(data) - required - {"groupSlots", "totalSessions"}:
+        raise ApiError(400, "일정 요청 형식을 확인해 주세요.")
+    member, name, coach = data["memberId"], data["name"], data["coach"]
+    if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
+        raise ApiError(400, "회원 번호가 올바르지 않습니다.")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120 or re.search(r"[\x00-\x1f\uD800-\uDFFF]", name):
+        raise ApiError(400, "회원 이름을 확인해 주세요.")
+    if not isinstance(coach, str) or coach not in COACH_ROLES:
+        raise ApiError(400, "담당 코치를 확인해 주세요.")
+    start = data["startDate"]
+    try:
+        if not isinstance(start, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start) or date.fromisoformat(start).isoformat() != start:
+            raise ValueError
+    except ValueError:
+        raise ApiError(400, "시작일을 YYYY-MM-DD 형식으로 입력해 주세요.") from None
+    weekly, minutes = data["weekly"], data["minutes"]
+    if type(weekly) is not int or weekly not in (1, 2, 3) or type(minutes) is not int or minutes not in LESSON_MINUTES:
+        raise ApiError(400, "주당 횟수와 레슨 시간을 확인해 주세요.")
+    total = data.get("totalSessions", weekly * 4)
+    if type(total) is not int or total not in (4, 8, 12):
+        raise ApiError(400, "총 수업 횟수는 4, 8, 12회 중 하나여야 합니다.")
+    if data["court"] not in ("1코트", "2코트"):
+        raise ApiError(400, "코트를 확인해 주세요.")
+    days = data["days"]
+    if not isinstance(days, list) or len(days) != weekly:
+        raise ApiError(400, "주당 횟수만큼 요일을 선택해 주세요.")
+    seen = set()
+    for day in days:
+        if (not isinstance(day, dict) or set(day) != {"weekday", "time"}
+                or type(day["weekday"]) is not int or not 0 <= day["weekday"] <= 6
+                or day["weekday"] in seen or not isinstance(day["time"], str)
+                or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", day["time"])):
+            raise ApiError(400, "중복되지 않는 요일과 시간을 확인해 주세요.")
+        hour, minute = map(int, day["time"].split(":"))
+        if hour * 60 + minute + minutes > 24 * 60:
+            raise ApiError(400, "수업은 자정을 넘을 수 없습니다.")
+        seen.add(day["weekday"])
+    groups = data.get("groupSlots", {})
+    if not isinstance(groups, dict):
+        raise ApiError(400, "그룹 수업 선택을 확인해 주세요.")
+    for day, slot in groups.items():
+        try:
+            if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) or date.fromisoformat(day).isoformat() != day:
+                raise ValueError
+        except ValueError:
+            raise ApiError(400, "그룹 수업 날짜를 확인해 주세요.") from None
+        if not isinstance(slot, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", slot):
+            raise ApiError(400, "그룹 수업 번호를 확인해 주세요.")
+    revision = data["expectedRevision"]
+    if revision is not None and (not isinstance(revision, str) or not 1 <= len(revision) <= 128):
+        raise ApiError(400, "일정 버전을 확인해 주세요.")
+    if save and (not isinstance(data["requestId"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data["requestId"])):
+        raise ApiError(400, "요청 번호를 확인해 주세요.")
+    return {"startDate": start, "court": data["court"], "days": sorted(days, key=lambda x: x["weekday"]),
+            "weekly": weekly, "minutes": minutes, "totalSessions": total, "groupSlots": groups}
+
+
+def schedule_plan(conn, data, schedule):
+    member = data["memberId"]
+    old = conn.execute("SELECT coach FROM members WHERE id=?", (member,)).fetchone()
+    now = datetime.now(KST).replace(tzinfo=None)
+    revision = effective_schedule_revision(conn, member, now)
+    if data["expectedRevision"] != revision:
+        raise ApiError(409, "일정이 변경되었습니다. 다시 불러와 주세요.", code="STALE_SCHEDULE")
+    managed = list(conn.execute("""
+        SELECT s.*, a.status, l.number,
+               EXISTS(SELECT 1 FROM attendance_history h WHERE h.slot_id=s.id AND h.member_id=l.member_id) AS has_history
+        FROM schedule_lessons l JOIN slots s ON s.id=l.slot_id
+        JOIN attendance a ON a.slot_id=l.slot_id AND a.member_id=l.member_id
+        WHERE l.member_id=? ORDER BY l.number
+    """, (member,)))
+    protected, removable = [], []
+    for row in managed:
+        start = datetime.fromisoformat(row["date"] + "T" + row["time"])
+        (protected if row["status"] != "pending" or row["has_history"] or start <= now else removable).append(row)
+    if old and old["coach"] != data["coach"]:
+        removable_ids = {row["id"] for row in removable}
+        if any(row["id"] not in removable_ids for row in conn.execute(
+                """SELECT s.id FROM attendance a JOIN slots s ON s.id=a.slot_id
+                   WHERE a.member_id=? AND s.coach<>?""", (member, data["coach"]))):
+            raise ApiError(409, "편성된 수업이 있어 담당 코치를 변경할 수 없습니다.")
+    if len(protected) > schedule["totalSessions"]:
+        raise ApiError(409, "보존해야 하는 수업이 선택한 총 횟수보다 많습니다.")
+    def occurrence(row, preserved):
+        return {"number": row["number"], "date": row["date"], "time": row["time"],
+                "duration": row["duration"], "court": row["court"], "coach": row["coach"],
+                "slotId": row["id"], "preserved": preserved}
+    occurrences = [occurrence(row, True) for row in protected]
+    removed = [occurrence(row, False) for row in removable]
+    used_dates = {row["date"] for row in protected}
+    day_times = {day["weekday"]: day["time"] for day in schedule["days"]}
+    cursor = date.fromisoformat(schedule["startDate"])
+    if managed:
+        cursor = max(cursor, now.date())
+    try:
+        while len(occurrences) < schedule["totalSessions"]:
+            day = cursor.isoformat()
+            clock = day_times.get(cursor.weekday())
+            if clock and day not in used_dates and (not managed or datetime.fromisoformat(day + "T" + clock) > now):
+                entry = {"number": 0, "date": day, "time": clock, "duration": schedule["minutes"],
+                         "court": schedule["court"], "coach": data["coach"], "preserved": False}
+                if day in schedule["groupSlots"]:
+                    entry["slotId"] = schedule["groupSlots"][day]
+                occurrences.append(entry)
+            cursor += timedelta(days=1)
+    except OverflowError:
+        raise ApiError(400, "선택한 시작일 이후에 일정을 만들 수 없습니다.") from None
+    added = [row for row in occurrences if not row["preserved"]]
+    protected_groups = {row["date"]: row["id"] for row in protected}
+    for day, slot in schedule["groupSlots"].items():
+        if day in protected_groups and slot != protected_groups[day]:
+            raise ApiError(409, f"{day} 보존된 수업을 변경할 수 없습니다.")
+    if set(schedule["groupSlots"]) - {row["date"] for row in occurrences}:
+        raise ApiError(400, "그룹 선택 날짜가 새 일정에 없습니다.")
+    conflicts = []
+    removable_ids = {row["id"] for row in removable}
+    for entry in added:
+        target = entry.get("slotId")
+        if target:
+            slot = conn.execute("SELECT * FROM slots WHERE id=?", (target,)).fetchone()
+            if (not slot or "그룹" not in slot["title"] or any(
+                    slot[k] != entry[k] for k in ("date", "time", "duration", "court", "coach"))):
+                raise ApiError(409, f"{entry['date']} {entry['time']} 선택한 그룹 수업이 일치하지 않습니다.")
+        start = int(entry["time"][:2]) * 60 + int(entry["time"][3:])
+        for slot in conn.execute("""
+            SELECT s.*, EXISTS(SELECT 1 FROM attendance a WHERE a.slot_id=s.id AND a.member_id=?) AS enrolled,
+                   (SELECT count(*) FROM attendance a WHERE a.slot_id=s.id) AS member_count,
+                   EXISTS(SELECT 1 FROM schedule_created_slots c WHERE c.slot_id=s.id) AS created
+            FROM slots s WHERE s.date=?
+        """, (member, entry["date"])):
+            if slot["id"] in removable_ids and slot["created"] and slot["member_count"] == 1 and slot["id"] != target:
+                continue
+            other = int(slot["time"][:2]) * 60 + int(slot["time"][3:])
+            if start >= other + slot["duration"] or other >= start + entry["duration"]:
+                continue
+            if slot["id"] == target:
+                # Re-enrolling an already enrolled, unmanaged member is not a new group join.
+                if slot["enrolled"] and slot["id"] not in removable_ids:
+                    conflicts.append({"date": entry["date"], "time": entry["time"], "slotId": slot["id"], "reasons": ["member"]})
+                continue
+            reasons = [key for key in ("coach", "court") if slot[key] == entry[key]]
+            if slot["enrolled"] and slot["id"] not in removable_ids:
+                reasons.append("member")
+            if reasons:
+                conflicts.append({"date": entry["date"], "time": entry["time"], "slotId": slot["id"], "reasons": reasons})
+    occurrences.sort(key=lambda row: (row["date"], row["time"], row["number"]))
+    for number, row in enumerate(occurrences, 1):
+        row["number"] = number
+    return {"occurrences": occurrences, "conflicts": conflicts,
+            "changes": {"removed": removed, "added": added}, "revision": revision}
+
+
+def member_schedule_preview(db, role, data, *, include_assignment=False):
+    if role != "admin":
+        raise ApiError(403, "운영자만 회원 일정을 관리할 수 있습니다.")
+    schedule = parse_member_schedule(data, save=False)
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN")
+        return schedule_plan(conn, data, schedule)
+
+
+def save_member_schedule(db, role, data, *, include_assignment=False):
+    if role != "admin":
+        raise ApiError(403, "운영자만 회원 일정을 관리할 수 있습니다.")
+    schedule = parse_member_schedule(data, save=True)
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+    with closing(connect(db)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = conn.execute("SELECT digest FROM schedule_requests WHERE request_id=?", (data["requestId"],)).fetchone()
+        if previous:
+            if previous["digest"] != digest:
+                raise ApiError(409, "이미 사용한 요청 번호입니다.")
+            return make_state(conn, role, include_assignment=include_assignment)
+        plan = schedule_plan(conn, data, schedule)
+        if plan["conflicts"]:
+            first = plan["conflicts"][0]
+            raise ApiError(409, f"{first['date']} {first['time']} 수업이 겹칩니다.", details=plan["conflicts"])
+        member = data["memberId"]
+        conn.execute("""INSERT INTO members(id,name,coach,remaining,next_renewal,paid,weekly,lesson_minutes)
+                        VALUES(?,?,?,0,'',0,?,?)
+                        ON CONFLICT(id) DO UPDATE SET name=excluded.name,coach=excluded.coach,
+                            weekly=excluded.weekly,lesson_minutes=excluded.lesson_minutes""",
+                     (member, data["name"].strip(), data["coach"], schedule["weekly"], schedule["minutes"]))
+        for row in plan["changes"]["removed"]:
+            slot = row["slotId"]
+            conn.execute("DELETE FROM schedule_lessons WHERE member_id=? AND slot_id=?", (member, slot))
+            conn.execute("DELETE FROM attendance WHERE member_id=? AND slot_id=?", (member, slot))
+            if conn.execute("SELECT 1 FROM schedule_created_slots WHERE slot_id=?", (slot,)).fetchone() and not conn.execute(
+                    "SELECT 1 FROM attendance WHERE slot_id=?", (slot,)).fetchone():
+                conn.execute("DELETE FROM schedule_created_slots WHERE slot_id=?", (slot,))
+                conn.execute("DELETE FROM slots WHERE id=?", (slot,))
+        conn.execute("UPDATE schedule_lessons SET number=-number WHERE member_id=?", (member,))
+        for row in plan["occurrences"]:
+            if row["preserved"]:
+                conn.execute("UPDATE schedule_lessons SET number=? WHERE member_id=? AND slot_id=?",
+                             (row["number"], member, row["slotId"]))
+        for row in plan["changes"]["added"]:
+            slot = row.get("slotId")
+            if not slot:
+                slot = secrets.token_hex(16)
+                conn.execute("INSERT INTO slots VALUES (?,?,?,?,?,?,?)",
+                             (slot, row["date"], row["time"], row["duration"], row["court"], row["coach"], "개인 레슨"))
+                conn.execute("INSERT INTO schedule_created_slots VALUES (?)", (slot,))
+            conn.execute("INSERT INTO attendance(slot_id,member_id) VALUES (?,?)", (slot, member))
+            conn.execute("INSERT INTO schedule_lessons VALUES (?,?,?)", (member, slot, row["number"]))
+        conn.execute("""INSERT INTO member_schedules VALUES (?,?,?)
+                        ON CONFLICT(member_id) DO UPDATE SET schedule=excluded.schedule,revision=excluded.revision""",
+                     (member, json.dumps(schedule, ensure_ascii=False), secrets.token_urlsafe(24)))
+        conn.execute("INSERT INTO schedule_requests VALUES (?,?)", (data["requestId"], digest))
+        return make_state(conn, role, include_assignment=include_assignment)
 
 
 class StaffDemo:
@@ -933,7 +1215,9 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None, import_
                 staff_route = parsed.path in {"/api/staff-access", "/api/staff-invite",
                                               "/api/staff-revoke", "/api/renewal-setting", "/api/renewal-undo"}
                 writers = {"/api/attendance": save_attendance, "/api/member-note": save_member_note,
-                           "/api/member-pass": save_member_pass}
+                           "/api/member-pass": save_member_pass,
+                           "/api/member-schedule-preview": member_schedule_preview,
+                           "/api/member-schedule": save_member_schedule}
                 if staff_demo is not None:
                     writers["/api/member-assignment"] = save_member_assignment
                 write_route = parsed.path in writers
@@ -1056,6 +1340,10 @@ def make_handler(db, web_dir=None, *, staff_demo=None, public_host=None, import_
                 self.json_reply(200, reply)
             except ApiError as error:
                 body = {"error": str(error)}
+                if error.code:
+                    body["code"] = error.code
+                if error.details is not None:
+                    body["conflicts"] = error.details
                 if error.status == 401 and staff_demo is not None and method == "GET" and parsed.path == "/api/session":
                     if staff_demo.quick_codes:
                         body["quickCodes"] = staff_demo.published_codes()["codes"]
