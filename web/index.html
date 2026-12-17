@@ -25,7 +25,7 @@
 
 
 <section id="dashboard" aria-labelledby="dashboardHeading"><div class="rowhead"><div><p class="section-kicker">TODAY AT A GLANCE</p><h2 id="dashboardHeading">대시보드</h2><p id="dashboardScope"></p></div></div><div id="dashboardBody" class="dashboard"></div></section>
-<section id="schedule" hidden aria-labelledby="scheduleHeading"><div class="rowhead calendar-head"><div><p class="section-kicker">COURT SCHEDULE</p><h2 id="scheduleHeading">레슨 시간표</h2></div><div class="calendar-tools"><div id="calendarMode" class="calendar-modes" role="group" aria-label="시간표 보기"><button type="button" data-mode-view="day">하루 보기</button><button type="button" data-mode-view="week">주간 보기</button></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div></div>
+<section id="schedule" hidden aria-labelledby="scheduleHeading"><div class="rowhead calendar-head"><div><p class="section-kicker">COURT SCHEDULE</p><h2 id="scheduleHeading">레슨 시간표</h2></div><div class="calendar-tools"><label class="calendar-date-picker" for="scheduleDatePicker">날짜 이동<input id="scheduleDatePicker" type="date"></label><div id="calendarMode" class="calendar-modes" role="group" aria-label="시간표 보기"><button type="button" data-mode-view="day">하루 보기</button><button type="button" data-mode-view="week">주간 보기</button></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div></div>
 <div class="calendar-context"><div class="calendar-context-copy"><h3 id="calendarDate" aria-live="polite" aria-atomic="true"></h3><p id="sampleRange"></p></div><span class="sample-tag">가상 시간표</span></div>
 <div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
 <h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
@@ -40,6 +40,8 @@
 </section>
 <div class="member-toolbar"><div class="member-search"><label for="memberSearch">회원 이름 검색</label><input id="memberSearch" type="search" placeholder="가상 회원 이름을 입력하세요"></div><div class="member-sort" hidden id="memberSortWrap"><label for="memberSort">정렬</label><select id="memberSort"><option value="name">이름순</option><option value="remaining">잔여 적은 순</option><option value="renewal">재등록 임박 순</option><option value="coach">담당 코치순</option></select></div></div>
 <div id="memberFilters" class="member-filters" role="group" aria-label="회원 필터" hidden></div>
+<div id="memberScheduleActions" class="member-schedule-actions" hidden><button id="memberRegister" type="button" class="save">회원 등록 · 반복 일정</button><small id="memberScheduleServerRequired" hidden>이 기능은 서버 연결 후 사용할 수 있습니다.</small></div>
+<div id="memberScheduleEditor" hidden></div>
 <div id="memberTableHead" class="member-table-head" aria-hidden="true" hidden><span>회원</span><span>수강권·결제</span><span>레슨 메모</span><span>담당 코치</span><span>관리</span></div>
 <div id="memberList" class="members"></div></section>
 <section id="staffAccess" hidden aria-labelledby="staffAccessHeading">
