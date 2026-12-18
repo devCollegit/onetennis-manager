@@ -199,6 +199,43 @@ class ImportPreviewTest(unittest.TestCase):
         self.assertTrue(again["same"])
         self.assertTrue(ACTIVE_SINCE < "2026-12-14")
 
+    def test_seed_refuses_db_with_recurring_schedules_and_keeps_integrity(self):
+        import sqlite3
+        from datetime import datetime, timedelta
+        from server import KST, save_member_schedule
+        from sheet_import import RosterSeedRefused, seed_roster
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = Path(temp.name) / "busy.sqlite3"
+        initialize(db)
+        start = (datetime.now(KST).date() + timedelta(days=14)).isoformat()
+        save_member_schedule(db, "admin", {
+            "memberId": "new-1", "name": "New", "coach": "coach-a", "startDate": start, "weekly": 1,
+            "minutes": 20, "court": "1코트", "days": [{"weekday": 1, "time": "10:00"}],
+            "expectedRevision": None, "totalSessions": 4, "requestId": "req-1"})
+        with closing(sqlite3.connect(db)) as conn:
+            before = conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], \
+                conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0]
+        with self.assertRaises(RosterSeedRefused):
+            seed_roster(db, self.ROSTER)
+        with closing(sqlite3.connect(db)) as conn:
+            after = conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], \
+                conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0]
+            self.assertEqual(before, after, "거절 시 아무것도 바뀌지 않는다")
+            self.assertIsNone(conn.execute("SELECT value FROM metadata WHERE key='roster_seed'").fetchone())
+            self.assertEqual([], conn.execute("PRAGMA foreign_key_check").fetchall())
+
+        fresh = Path(temp.name) / "fresh.sqlite3"
+        initialize(fresh)
+        self.assertFalse(seed_roster(fresh, self.ROSTER)["skipped"])
+        self.assertTrue(seed_roster(fresh, self.ROSTER)["skipped"])
+        with closing(sqlite3.connect(fresh)) as conn:
+            self.assertEqual([], conn.execute("PRAGMA foreign_key_check").fetchall())
+            orphans = conn.execute(
+                "SELECT COUNT(*) FROM attendance a WHERE NOT EXISTS (SELECT 1 FROM members m WHERE m.id=a.member_id)"
+                " OR NOT EXISTS (SELECT 1 FROM slots s WHERE s.id=a.slot_id)").fetchone()[0]
+            self.assertEqual(0, orphans)
+
 
 if __name__ == "__main__":
     unittest.main()

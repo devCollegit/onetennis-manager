@@ -20,7 +20,7 @@ from threading import RLock
 from urllib.parse import parse_qs, urlsplit
 
 from attendance_xlsx import MIME_TYPE as XLSX_MIME, make_attendance_workbook
-from sheet_import import roster_preview, seed_roster
+from sheet_import import RosterSeedRefused, roster_preview, seed_roster
 
 
 BASE = Path(__file__).resolve().parent
@@ -1399,7 +1399,10 @@ def main():
         parser.error("--import-file refused: it looks like it still contains phone numbers (run 마스킹.py first)")
     initialize(args.db)
     if args.import_file:
-        seeded = seed_roster(args.db, read_import_file(args.import_file))
+        try:
+            seeded = seed_roster(args.db, read_import_file(args.import_file))
+        except RosterSeedRefused as refused:
+            parser.error(str(refused))
         if seeded.get("skipped"):
             print("가명 명단은 이미 DB에 있음" + ("" if seeded.get("same") else " (다른 명단, 덮어쓰지 않음)"), flush=True)
         else:

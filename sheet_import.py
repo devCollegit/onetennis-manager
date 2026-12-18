@@ -229,6 +229,10 @@ def roster_members(text):
     return out
 
 
+class RosterSeedRefused(RuntimeError):
+    """첫 이관을 안전하게 할 수 없는 DB."""
+
+
 def seed_roster(db, text, coach="coach-a"):
     """DB에 가명 명단을 넣는다. 이미 같은 명단이 들어 있으면 건너뛴다. 반환: 요약 dict."""
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -240,6 +244,15 @@ def seed_roster(db, text, coach="coach-a"):
             marker = conn.execute("SELECT value FROM metadata WHERE key='roster_seed'").fetchone()
             if marker is not None:
                 return {"skipped": True, "same": marker[0] == digest}
+            # #12: 반복 일정이 이미 저장된 DB는 첫 이관 대상이 아니다. 아무것도 바꾸지 않고 중단.
+            existing = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            tables = {row[0] for row in existing}
+            busy = [t for t in ("member_schedules", "schedule_lessons", "schedule_created_slots", "schedule_requests")
+                    if t in tables and conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()]
+            if busy:
+                raise RosterSeedRefused(
+                    "이 DB에는 반복 일정 기록이 이미 있어 명단을 넣지 않았습니다(" + ", ".join(busy)
+                    + "). 빈 이관 대상 DB를 새로 지정해 주세요.")
             # 내장 가상 회원·수업은 치우고 명단만 보이게 한다
             for table in ("attendance_history", "attendance", "pass_history", "slots", "members"):
                 conn.execute(f"DELETE FROM {table}")

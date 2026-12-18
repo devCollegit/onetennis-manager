@@ -201,6 +201,28 @@ div.member-note{display:block;border-top:0;margin-top:0;padding-top:0}
 .form-foot .check{display:flex;align-items:center;gap:.5rem;min-height:44px}.form-foot .check input{width:20px;height:20px;accent-color:var(--green)}
 .member-form .member-actions .save,.member-form .member-actions .secondary{min-width:8rem}
 @media(max-width:460px){.member{grid-template-columns:1fr}.member-data{justify-content:flex-start}.member-form .member-actions button{flex:1 1 auto}}
+.member-schedule-actions{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin:0 0 1rem}
+.member-schedule-actions small{color:var(--muted)}
+.member-lessons{grid-column:1/-1;border-top:1px solid var(--line);padding-top:.55rem;display:grid;gap:.25rem}
+.member-lessons>strong{font-size:.9rem}.member-lessons ol{margin:0;padding-left:1.35rem;display:grid;gap:.25rem}
+.member-lessons li{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .7rem}.member-lessons small{color:var(--muted)}
+.member-schedule{max-width:none}.schedule-weekdays,.schedule-groups{border:1px solid var(--line);border-radius:9px;padding:.65rem .75rem;min-width:0}
+.schedule-weekdays legend,.schedule-groups legend{font-weight:750;color:var(--green);padding-inline:.25rem}
+.schedule-day{display:grid;grid-template-columns:20px 5rem minmax(8rem,12rem);align-items:center;gap:.5rem;min-height:44px}
+.schedule-day input[type=checkbox]{width:19px;height:19px;accent-color:var(--green)}
+.schedule-day input[type=time]{width:100%;min-height:40px;border:1px solid #c9d1e8;border-radius:8px;padding:.35rem .5rem;background:#fff}
+.schedule-copy{display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;margin-top:.5rem;padding-top:.5rem;border-top:1px solid var(--line)}
+.schedule-copy label{display:grid;gap:.2rem}.schedule-copy select,.schedule-groups select{min-height:42px}
+.schedule-groups{display:grid;gap:.4rem}.schedule-groups p{margin:0;color:var(--muted);font-size:.88rem}
+.schedule-groups label{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(12rem,2fr);align-items:center;gap:.5rem}
+.schedule-help{margin:0;color:var(--muted);font-size:.88rem}
+.schedule-preview{display:grid;gap:.5rem;margin-top:.75rem;padding:1rem;background:#f7f8fc;border:1px solid #d5dbe9;border-radius:12px}
+.schedule-preview h3,.schedule-preview p{margin:0}.schedule-preview ol,.schedule-preview ul{margin:.25rem 0 0;padding-left:1.35rem}
+.schedule-preview ol li{padding:.2rem 0}.schedule-preview ol small{display:block;color:var(--muted)}
+.schedule-conflicts{padding:.65rem;background:#fff4e4;border-radius:8px;color:#643b07}.schedule-clear{color:#24633f}
+.schedule-changes{display:grid;gap:.3rem}.schedule-changes>h3{margin-top:.3rem}
+.schedule-changes section h4{margin:0;font-size:.92rem}.schedule-changes section p{color:var(--muted)}
+@media(max-width:460px){.schedule-groups label{grid-template-columns:1fr}.schedule-copy button{width:100%}}
 @media(min-width:1000px){
  .member-table-head{display:grid;grid-template-columns:minmax(12rem,1.2fr) minmax(9rem,.8fr) minmax(11rem,1.4fr) minmax(7rem,.6fr) 17.5rem;gap:.6rem 1rem;padding:.35rem .95rem;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:800}
  .members.dense{gap:.45rem}
@@ -322,6 +344,7 @@ function endTime(time,duration){
 }
 function daySlots(slots,date){return slots.filter(s=>s.date===date).slice().sort((a,b)=>a.time.localeCompare(b.time)||a.court.localeCompare(b.court));}
 const KEY="one-tennis-demo-v1";
+const SCHEDULE_PENDING_KEY="one-tennis-pending-member-schedule-v1";
 function seed(){ return {
   "members": [
     {
@@ -507,6 +530,36 @@ const PASS_PER_WEEKLY=4, PASS_WINDOW_DAYS=35;
 const LESSON_MINUTES=[20,30,40];
 function addDays(iso,days){const d=new Date(iso+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 const validISODate=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&addDays(v,0)===v;
+const WEEKDAYS=["월요일","화요일","수요일","목요일","금요일","토요일","일요일"];
+function scheduleDateDisplay(iso){
+ if(!validISODate(iso))return iso;
+ const weekday=(new Date(iso+"T00:00:00Z").getUTCDay()+6)%7;
+ return fullDate(iso,WEEKDAYS[weekday].charAt(0))+" ("+iso+")";
+}
+function scheduleDates(startDate,days,totalSessions){
+ if(!validISODate(startDate)||!Array.isArray(days)||!Number.isInteger(totalSessions)||totalSessions<1)return [];
+ const weekdays=new Set(days.map(d=>d.weekday));
+ const result=[];
+ for(let offset=0;result.length<totalSessions&&offset<3660;offset++){
+  const date=addDays(startDate,offset), weekday=(new Date(date+"T00:00:00Z").getUTCDay()+6)%7;
+  if(weekdays.has(weekday))result.push(date);
+ }
+ return result;
+}
+function calendarDaysFor(iso){
+ if(DAYS.some(day=>day.date===iso))return DAYS;
+ if(!validISODate(iso))return DAYS;
+ const offset=(new Date(iso+"T00:00:00Z").getUTCDay()+6)%7, monday=addDays(iso,-offset);
+ return Array.from({length:7},(_,i)=>{
+  const date=addDays(monday,i),weekday=(new Date(date+"T00:00:00Z").getUTCDay()+6)%7;
+  return {date,label:WEEKDAYS[weekday].charAt(0)};
+ });
+}
+function newMemberId(members=[]){
+ let id;
+ do{id="m-"+Date.now().toString(36)+Math.random().toString(36).slice(2,10);}while(members.some(m=>m.id===id));
+ return id.slice(0,32);
+}
 function passInfo(m){
   const weekly=[1,2,3].includes(m.weekly)?m.weekly:1, start=typeof m.passStart==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(m.passStart)?m.passStart:null;
   const minutes=LESSON_MINUTES.includes(m.lessonMinutes)?m.lessonMinutes:20;
@@ -558,7 +611,7 @@ function sortMembers(list){
 // Follow rotation/resize until the user picks a view explicitly.
 wideQuery?.addEventListener?.("change",e=>{if(calendarModeChosen||busy)return;calendarMode=e.matches?"week":"day";render();});
 const drafts=new Map();
-let memberEdit=null, assignmentEdit=null, passEdit=null, staffAccessData=null, staffIssued=null;
+let memberEdit=null, assignmentEdit=null, passEdit=null, memberScheduleEdit=null, staffAccessData=null, staffIssued=null;
 let weekOpen=false, weekData=null, weekError=false, weekEpoch=0;
 let importPhase="idle", importData=null, importEpoch=0;
 let exportReport=null, exportStatus="", exportEpoch=0, exportPhase="idle";
@@ -600,12 +653,12 @@ async function request(kind,body){
   const options=body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"};
   const res=await fetch("api/"+kind+(staffMode?"":"?role="+encodeURIComponent(selected)),options);
   if(staffMode&&res.status===401){
-    lockStaff("접속이 끝났습니다. 필요하면 운영자에게 새 코드를 요청해 주세요.");
+    lockStaff("접속이 끝났습니다. 필요하면 운영자에게 새 코드를 요청해 주세요.",true,false);
     throw new Error("접속이 끝났습니다. 필요하면 운영자에게 새 코드를 요청해 주세요.");
   }
   let data;
   try{data=await res.json();}catch{throw new Error("데모 서버 응답을 읽지 못했습니다.");}
-  if(!res.ok){const err=new Error(data.error||"저장하지 못했습니다.");err.status=res.status;throw err;}
+  if(!res.ok){const err=new Error(data.error||"저장하지 못했습니다.");err.status=res.status;err.data=data;throw err;}
   return data;
 }
 function show(id,visible){const node=$(id);if(node)node.hidden=!visible;if(id==="workArea"){const nav=$("mainTabs");if(nav)nav.hidden=!visible;if(typeof document!=="undefined")document.body?.classList?.toggle("working",!!visible);}}
@@ -615,8 +668,8 @@ function showLocalStaff(){
  if(banner)banner.textContent="가상 데이터 전용 · 이 컴퓨터에서만 쓰는 직원 로그인 시범입니다.";
  $("modeLabel").textContent="SQLite 가상 데이터를 사용하는 로컬 로그인 시범입니다.";
 }
-function lockStaff(message="",canSignIn=true){
- showLocalStaff();++revision;state=null;view="dashboard";date=DAYS[0].date;focusSlot=null;memberEdit=null;assignmentEdit=null;passEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
+function lockStaff(message="",canSignIn=true,clearPendingSchedule=true){
+ if(clearPendingSchedule)clearPendingMemberSchedule();showLocalStaff();++revision;state=null;view="dashboard";date=DAYS[0].date;focusSlot=null;memberEdit=null;assignmentEdit=null;passEdit=null;memberScheduleEdit=null;staffAccessData=null;staffIssued=null;closeWeekPreview();closeImportPreview();clearAttendanceExport(true);closeRenewalPreview();clearRenewalDue();clearRenewalHistory();renewalDays=null;renewalUndoToken=null;drafts.clear();
  if($("memberSearch"))$("memberSearch").value="";
  memberFilter="all";memberSort="name";if($("memberSort"))$("memberSort").value="name";
  show("workArea",false);show("staffBar",false);show("staffGate",true);show("staffSignIn",canSignIn);show("staffRetry",!canSignIn);
@@ -628,7 +681,7 @@ function lockStaff(message="",canSignIn=true){
 }
 function acceptStaff(data){
  if(!data||!Object.hasOwn(COACH,data.role)||!Array.isArray(data.slots)||!Array.isArray(data.members))throw new Error("직원 화면을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
- showLocalStaff();state=data;applyCoachLabels(data.coachLabels);role.value=data.role;
+ showLocalStaff();state=data;applyCoachLabels(data.coachLabels);role.value=data.role;restorePendingMemberSchedule(data);
  if($("staffIdentity"))$("staffIdentity").textContent=COACH[data.role]+" 체험 로그인";
  show("workArea",true);show("staffBar",true);show("staffGate",false);show("staffRetry",false);
  clear();switchView(restoreView());
@@ -636,7 +689,7 @@ function acceptStaff(data){
 async function checkStaff(){
  if(staffChecking||busy)return;
  staffChecking=true;
- lockStaff("",false);show("staffRetry",false);
+ lockStaff("",false,false);show("staffRetry",false);
  try{
   const res=await fetch("api/session",{cache:"no-store"});
   if(res.status===404){
@@ -648,11 +701,11 @@ async function checkStaff(){
    let body=null;try{body=await res.json();}catch{}
    quickCodes=body&&body.quickCodes&&typeof body.quickCodes==="object"?body.quickCodes:null;
    applyCoachLabels(body&&body.coachLabels);
-   lockStaff();
+   lockStaff("",true,false);
   }
   else if(res.ok)acceptStaff(await res.json());
-  else lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);
- }catch{lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false);}
+  else lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false,false);
+ }catch{lockStaff("직원 로그인 상태를 확인하지 못했습니다. 다시 확인해 주세요.",false,false);}
  finally{staffChecking=false;}
 }
 let quickCodes=null;
@@ -681,7 +734,7 @@ if(staffFeature){
  });
  $("staffSignOut")?.addEventListener("click",async()=>{
   if(busy||staffChecking||!state)return;
-  if((memberEdit||assignmentEdit||drafts.size)&&!window.confirm("저장하지 않은 변경을 버리고 로그아웃할까요?"))return;
+  if((memberEdit||assignmentEdit||memberScheduleEdit||drafts.size)&&!window.confirm("저장하지 않은 변경을 버리고 로그아웃할까요?"))return;
   busy=true;clear();
   try{
    const res=await fetch("api/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
@@ -1183,6 +1236,9 @@ function renderMembers(){
  const admin=!!state&&state.role==="admin";
  if($("memberSortWrap"))$("memberSortWrap").hidden=!admin;
  if($("memberTableHead"))$("memberTableHead").hidden=!admin;
+ if($("memberScheduleActions"))$("memberScheduleActions").hidden=!admin;
+ if($("memberRegister"))$("memberRegister").disabled=!admin||browserMode||!!(memberEdit||assignmentEdit||passEdit||memberScheduleEdit);
+ if($("memberScheduleServerRequired"))$("memberScheduleServerRequired").hidden=!admin||!browserMode;
  $("memberList")?.classList?.toggle("dense",admin);
  if(!admin)memberFilter="all";
  const filters=$("memberFilters");
@@ -1198,15 +1254,146 @@ function renderMembers(){
   const editing=memberEdit?.id===m.id, id=esc("member-note-"+m.id);
   const current=typeof m.lessonNote==="string"?m.lessonNote:"";
   const facts=memberFacts(m), pass=passInfo(m), overdue=!!pass.deadline&&pass.deadline<DAYS[0].date;
-  const busy=!!(memberEdit||assignmentEdit||passEdit), admin=state?.role==="admin";
+  const busy=!!(memberEdit||assignmentEdit||passEdit||memberScheduleEdit), admin=state?.role==="admin";
   const tools='<button class="secondary" type="button" data-edit-note="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>메모 수정</button>'+
    (admin?'<button class="secondary" type="button" data-edit-pass="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>새 수강권 시작</button>':'')+
+   (admin?'<button class="secondary" type="button" data-edit-schedule="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>반복 일정 수정</button>':'')+
    (staffMode&&admin&&m.assignmentEditable===true?'<button class="secondary" type="button" data-edit-assignment="open" data-member="'+esc(m.id)+'"'+(busy?' disabled':'')+'>담당 코치 변경</button>':'');
+  const lessons=Array.isArray(m.lessons)?m.lessons.filter(l=>admin||l.coach===state.role).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time))):[];
+  const lessonRows=lessons.length?'<div class="member-lessons"><strong>예정 레슨</strong><ol>'+lessons.map(l=>'<li><button type="button" class="link-btn" data-member-lesson="'+esc(l.slotId||"")+'" data-date="'+esc(l.date)+'">레슨 '+esc(l.number)+' · '+esc(l.date)+' '+esc(l.time)+'</button><small>'+esc(l.duration)+'분 · '+esc(l.court)+' · '+esc(COACH[l.coach]||l.coach)+' · '+esc(l.status||"예정")+'</small></li>').join("")+'</ol></div>':"";
   return '<article class="member'+(facts.zero?' member-zero':'')+'"><div class="member-id"><strong>'+esc(m.name)+'</strong><p>'+esc(COACH[m.coach]||m.coach)+' · 재등록 예정 '+esc(m.nextRenewal||"미정")+(facts.pending?' · <em class="flag">미기록 '+facts.pending+'건</em> '+(state?.slots??[]).filter(s=>s.members.some(x=>x.id===m.id&&x.status==="pending")).map(s=>'<button type="button" class="link-btn" data-member-lesson="'+esc(s.id)+'" data-date="'+esc(s.date)+'">'+esc(dayLabel(s.date)+' '+s.time)+'</button>').join(" "):'')+'</p><p class="pass-line">주'+pass.weekly+'회 '+pass.minutes+'분 · '+pass.size+'회권'+(pass.start?' · 시작 '+esc(pass.start.slice(5))+' · 5주 기한 '+esc(pass.deadline.slice(5))+(overdue?' <em class="flag">지남</em>':''):' · 시작일 미입력')+'</p></div><div class="member-data"><span class="pill'+(facts.zero?' pill-alert':'')+'">잔여 '+esc(m.remaining)+'회</span>'+(typeof m.paid==='boolean'?'<span class="pill'+(m.paid?'':' pill-alert')+'">'+(m.paid?'결제 기록 있음':'결제 확인 필요')+'</span>':'')+'</div>'+
-   '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p></div>'+renderAssignment(m)+'<div class="member-tools">'+tools+'</div>'+
+   '<div class="member-note"><p><strong>레슨 메모</strong> <span>'+esc(current||"등록된 메모 없음")+'</span></p></div>'+lessonRows+renderAssignment(m)+'<div class="member-tools">'+tools+'</div>'+
    (editing?'<form class="member-form member-note" data-member-note="'+esc(m.id)+'"><label for="'+id+'">레슨 메모 수정</label><textarea id="'+id+'" name="lessonNote" rows="3" aria-describedby="memberNoteHint">'+esc(memberEdit.text)+'</textarea><small id="memberNoteHint">120자까지. 비운 채 저장하면 메모가 지워집니다. 실제 개인정보는 입력하지 마세요.</small>'+(typeof memberEdit.conflict==="string"?'<p class="note-conflict" role="status"><strong>현재 저장된 메모</strong> <span>'+esc(memberEdit.conflict||"등록된 메모 없음")+'</span></p>':'')+'<div class="member-actions"><button type="submit" class="save">메모 저장</button><button type="button" class="secondary" data-edit-note="cancel">편집 취소</button></div></form>':'')+
    renderPass(m)+renderAssignmentForm(m)+'</article>';
  }).join("");
+ renderMemberScheduleEditor();
+}
+function initialMemberSchedule(member){
+ const schedule=member?.schedule||null, weekly=[1,2,3].includes(schedule?.weekly)?schedule.weekly:([1,2,3].includes(member?.weekly)?member.weekly:1);
+ const days=Array.isArray(schedule?.days)?schedule.days.map(d=>typeof d==="number"?{weekday:d,time:"18:00"}:d).filter(d=>Number.isInteger(d?.weekday)&&d.weekday>=0&&d.weekday<=6):[];
+ const selectedDays=days.length?days.slice(0,7):Array.from({length:weekly},(_,i)=>({weekday:i,time:"18:00"}));
+ return {
+  memberId:member?.id||newMemberId(state?.members||[]),isNew:!member,name:member?.name||"",coach:member?.coach||"coach-a",
+  startDate:schedule?.startDate||"",weekly,minutes:LESSON_MINUTES.includes(schedule?.minutes)?schedule.minutes:(LESSON_MINUTES.includes(member?.lessonMinutes)?member.lessonMinutes:20),
+  court:schedule?.court||"1코트",totalSessions:[4,8,12].includes(schedule?.totalSessions)?schedule.totalSessions:weekly*4,
+  days:selectedDays,timeByWeekday:Object.fromEntries(Array.from({length:7},(_,i)=>[i,selectedDays.find(d=>d.weekday===i)?.time||"18:00"])),
+  groupSlots:{},
+  expectedRevision:typeof member?.scheduleRevision==="string"?member.scheduleRevision:null,
+  preview:null,previewFingerprint:null,requestId:null
+ };
+}
+function scheduleBody(edit){
+ const days=edit.days.slice().sort((a,b)=>a.weekday-b.weekday).map(d=>({weekday:d.weekday,time:d.time}));
+ const groupSlots=Object.fromEntries(Object.entries(edit.groupSlots||{}).filter(([,slotId])=>!!slotId));
+ return {memberId:edit.memberId,name:edit.name.trim(),coach:edit.coach,startDate:edit.startDate,weekly:edit.weekly,minutes:edit.minutes,court:edit.court,days,totalSessions:edit.totalSessions,groupSlots,expectedRevision:edit.expectedRevision};
+}
+function readMemberScheduleForm(form){
+ const field=name=>form.elements[name], days=[], timeByWeekday={};
+ for(let weekday=0;weekday<7;weekday++){
+  timeByWeekday[weekday]=field("time"+weekday)?.value||"18:00";
+  if(field("weekday"+weekday)?.checked)days.push({weekday,time:timeByWeekday[weekday]});
+ }
+ return {
+  memberId:memberScheduleEdit.memberId,isNew:memberScheduleEdit.isNew,name:field("name")?.value||"",coach:field("coach")?.value||"",
+  startDate:field("startDate")?.value||"",weekly:Number(field("weekly")?.value),minutes:Number(field("minutes")?.value),
+  court:field("court")?.value||"",totalSessions:Number(field("totalSessions")?.value),days,timeByWeekday,
+  groupSlots:{...memberScheduleEdit.groupSlots},expectedRevision:memberScheduleEdit.expectedRevision,
+  preview:memberScheduleEdit.preview,previewFingerprint:memberScheduleEdit.previewFingerprint,requestId:memberScheduleEdit.requestId
+ };
+}
+function validateScheduleBody(body){
+ if(typeof body.memberId!=="string"||!/^[-_A-Za-z0-9]{1,32}$/.test(body.memberId))return "회원 식별자를 만들지 못했습니다. 다시 열어 주세요.";
+ if(!body.name.trim())return "회원 이름을 입력해 주세요.";
+ if(!["coach-a","coach-b"].includes(body.coach))return "담당 코치를 선택해 주세요.";
+ if(!validISODate(body.startDate))return "시작일을 YYYY-MM-DD 형식으로 입력해 주세요.";
+ if(![1,2,3].includes(body.weekly))return "주당 횟수는 1~3회 중에서 고르세요.";
+ if(!LESSON_MINUTES.includes(body.minutes))return "레슨 시간은 20·30·40분 중에서 고르세요.";
+ if(!["1코트","2코트"].includes(body.court))return "1코트 또는 2코트를 선택해 주세요.";
+ if(![4,8,12].includes(body.totalSessions))return "총 레슨 횟수는 4·8·12회 중에서 고르세요.";
+ if(body.days.length!==body.weekly)return "선택한 요일 수를 주당 횟수와 맞춰 주세요.";
+ if(new Set(body.days.map(d=>d.weekday)).size!==body.days.length||body.days.some(d=>!Number.isInteger(d.weekday)||d.weekday<0||d.weekday>6||!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time)))return "요일마다 서로 다른 레슨 시각을 선택해 주세요.";
+ return "";
+}
+function groupSlotChoices(occurrence,selected){
+ const choices=(state?.slots||[]).filter(s=>s.date===occurrence.date&&s.time===occurrence.time&&Number(s.duration)===Number(occurrence.duration)&&s.court===occurrence.court&&s.coach===occurrence.coach&&String(s.title||"").includes("그룹"));
+ return '<option value="">그룹 레슨에 참여하지 않음</option>'+choices.map(s=>'<option value="'+esc(s.id)+'"'+(s.id===selected?' selected':'')+'>'+esc(s.time+" · "+s.court+" · "+(COACH[s.coach]||s.coach)+(s.title?" · "+s.title:""))+'</option>').join("");
+}
+function renderScheduleChanges(items,label){
+ const rows=Array.isArray(items)?items:[];
+ return '<section><h4>'+label+' ('+rows.length+')</h4>'+(rows.length?'<ul>'+rows.map(item=>{
+  if(typeof item==="string")return '<li>'+esc(item)+'</li>';
+  const protectedRecord=item?.protected===true||item?.preserved===true||item?.recorded===true||item?.locked===true;
+  const summary=[item?.date,item?.time,item?.court,item?.coach?(COACH[item.coach]||item.coach):"",item?.status].filter(Boolean).join(" · ")||item?.slotId||"일정 변경";
+  return '<li>'+esc(summary)+(protectedRecord?' <strong>기록 보호</strong>':'')+'</li>';
+ }).join("")+'</ul>':'<p>없음</p>')+'</section>';
+}
+function renderSchedulePreview(preview){
+ const occurrences=Array.isArray(preview?.occurrences)?preview.occurrences.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.time).localeCompare(String(b.time))):[];
+ const conflicts=Array.isArray(preview?.conflicts)?preview.conflicts:[];
+ const conflictRows=conflicts.map(c=>{
+  const reasons=Array.isArray(c.reasons)?c.reasons.map(r=>typeof r==="string"?r:(r?.reason||r?.type||r?.message||"충돌")).join(", "):"";
+  return '<li>'+esc(scheduleDateDisplay(c.date)||"날짜 미정")+' '+esc(c.time||"")+': '+esc(reasons||"시간표 충돌")+(c.slotId?' · '+esc(c.slotId):"")+'</li>';
+ }).join("");
+ return '<section class="schedule-preview"><h3>반복 일정 미리보기</h3><p>KST 날짜순으로 정렬했습니다. 저장 전에 회차·날짜·시각과 충돌을 확인하세요.</p><ol>'+occurrences.map(o=>'<li><strong>'+esc(o.number)+'회 · '+esc(scheduleDateDisplay(o.date))+' '+esc(o.time)+'</strong><small>'+esc(o.duration)+'분 · '+esc(o.court)+' · '+esc(COACH[o.coach]||o.coach)+(o.slotId?' · 그룹 '+esc(o.slotId):"")+(o.preserved?' · 기존 기록 유지':"")+'</small></li>').join("")+'</ol>'+
+  (conflicts.length?'<div class="schedule-conflicts"><strong>충돌 '+conflicts.length+'건 · 충돌이 해결될 때까지 저장할 수 없습니다.</strong><ul>'+conflictRows+'</ul></div>':'<p class="schedule-clear">시간 충돌이 없습니다.</p>')+
+  '<div class="schedule-changes"><h3>변경 내역</h3><p>보호 표시된 출결·기록은 변경하지 않습니다.</p>'+renderScheduleChanges(preview?.changes?.removed,"제거 예정")+
+  renderScheduleChanges(preview?.changes?.added,"추가 예정")+'</div>'+
+  '<div class="member-actions"><button type="button" class="save" data-schedule-save'+(conflicts.length?" disabled":"")+'>일정 저장</button><button type="button" class="secondary" data-schedule-preview>미리보기 다시 계산</button></div></section>';
+}
+function renderMemberScheduleEditor(){
+ const root=$("memberScheduleEditor");if(!root)return;
+ if(!memberScheduleEdit){root.hidden=true;root.innerHTML="";return;}
+ root.hidden=false;
+ const e=memberScheduleEdit, serverRequired=browserMode, occurrences=e.preview?.occurrences||e.staleOccurrences||[];
+ if(e.pendingRequest){
+  const pending=e.pendingRequest.requestBody;
+  root.innerHTML='<div class="member-form member-schedule"><div class="form-title"><strong>저장 응답 미확인</strong><span>서버 응답을 확인하지 못했습니다. 같은 요청 ID와 저장 내용을 재전송해 결과를 확인하세요.</span></div><p><strong>'+esc(pending.name)+'</strong> · '+esc(pending.startDate)+' 시작 · 주'+esc(pending.weekly)+'회 · 총 '+esc(pending.totalSessions)+'회 · '+esc(pending.days.map(d=>WEEKDAYS[d.weekday]+" "+d.time).join(", "))+'</p><p class="schedule-help">새 회원 ID와 원래 일정 버전을 그대로 사용합니다. 다른 내용을 등록하거나 수정하지 마세요.</p><div class="member-actions"><button type="button" class="save" data-schedule-save>같은 요청으로 저장 재시도</button><button type="button" class="secondary" data-schedule-cancel>요청 취소</button></div></div>';
+  return;
+ }
+ const dayRows=WEEKDAYS.map((day,weekday)=>{
+  const entry=e.days.find(d=>d.weekday===weekday);
+  return '<label class="schedule-day"><input type="checkbox" name="weekday'+weekday+'"'+(entry?' checked':'')+'><span>'+day+'</span><input type="time" name="time'+weekday+'" value="'+esc(e.timeByWeekday[weekday]||entry?.time||"18:00")+'" aria-label="'+day+' 레슨 시각"'+(entry?"":" disabled")+'></label>';
+ }).join("");
+ const selectableOccurrences=occurrences.filter(o=>!o.preserved);
+ const groups=selectableOccurrences.length?'<fieldset class="schedule-groups"><legend>회차별 그룹 선택 (선택 사항)</legend><p>미리보기에서 생성된 회차별 선택입니다. 정확히 같은 날짜·시각·코트·코치·레슨 시간의 그룹만 선택할 수 있습니다. 선택하지 않으면 별도 레슨입니다.</p>'+selectableOccurrences.map(o=>'<label>'+esc(o.number)+'회 · '+esc(scheduleDateDisplay(o.date))+' '+esc(o.time)+'<select data-group-date="'+esc(o.date)+'">'+groupSlotChoices(o,e.groupSlots[o.date]||"")+'</select></label>').join("")+'</fieldset>':'<p class="schedule-help">'+(occurrences.length?"보호된 기존 회차는 변경하거나 다른 그룹에 연결할 수 없습니다.":"먼저 서버 미리보기를 실행하면 실제 생성 회차별 그룹 선택이 표시됩니다.")+'</p>';
+ const preview=e.preview?renderSchedulePreview(e.preview):"";
+ root.innerHTML='<form class="member-form member-schedule" data-member-schedule><div class="form-title"><strong>'+(e.isNew?'회원 등록 및 반복 일정':'회원 반복 일정 수정')+'</strong><span>수강권 잔여 횟수와 결제 상태는 변경하지 않습니다.</span></div>'+
+  (serverRequired?'<p class="error" role="status">반복 일정 저장에는 서버 연결이 필요합니다. 단독 브라우저 모드에서는 등록·수정할 수 없습니다.</p>':'')+
+  '<div class="form-grid"><div class="field"><label>회원 이름<input name="name" maxlength="80" required value="'+esc(e.name)+'"></label></div>'+
+  '<div class="field"><label>담당 코치<select name="coach"><option value="coach-a"'+(e.coach==="coach-a"?' selected':'')+'>'+esc(COACH["coach-a"])+'</option><option value="coach-b"'+(e.coach==="coach-b"?' selected':'')+'>'+esc(COACH["coach-b"])+'</option></select></label></div>'+
+  '<div class="field"><label>시작일<input name="startDate" type="date" required value="'+esc(e.startDate)+'"></label></div>'+
+  '<div class="field"><label>주당 횟수<select name="weekly">'+[1,2,3].map(n=>'<option value="'+n+'"'+(n===e.weekly?' selected':'')+'>주'+n+'회</option>').join("")+'</select></label></div>'+
+  '<div class="field"><label>총 레슨 횟수<select name="totalSessions">'+[4,8,12].map(n=>'<option value="'+n+'"'+(n===e.totalSessions?' selected':'')+'>'+n+'회</option>').join("")+'</select></label></div>'+
+  '<div class="field"><label>레슨 시간<select name="minutes">'+LESSON_MINUTES.map(n=>'<option value="'+n+'"'+(n===e.minutes?' selected':'')+'>'+n+'분</option>').join("")+'</select></label></div>'+
+  '<div class="field"><label>코트<select name="court"><option value="1코트"'+(e.court==="1코트"?' selected':'')+'>1코트</option><option value="2코트"'+(e.court==="2코트"?' selected':'')+'>2코트</option></select></label></div></div>'+
+  '<fieldset class="schedule-weekdays"><legend>요일별 시작 시각 · 주당 횟수와 같은 수의 요일을 선택하세요</legend>'+dayRows+
+  '<div class="schedule-copy"><label>복사할 요일<select name="copyFrom">'+WEEKDAYS.map((d,i)=>'<option value="'+i+'">'+d+'</option>').join("")+'</select></label><button type="button" class="secondary" data-schedule-copy-time>선택 요일 시각을 다른 선택 요일에 복사</button></div></fieldset>'+
+  groups+
+  '<p class="schedule-help">'+(e.isNew?'회원 등록만으로 수강권 잔여 횟수나 결제 상태는 바뀌지 않습니다.':'일정 변경은 이미 저장된 수강권·결제 정보를 유지합니다.')+'</p>'+
+  '<div class="member-actions"><button type="button" class="secondary" data-schedule-preview'+(serverRequired?' disabled':'')+'>일정 미리보기</button><button type="button" class="secondary" data-schedule-cancel>취소</button></div></form>'+
+  '<div id="memberSchedulePreview">'+preview+'</div>';
+ if(e.preview)root.querySelector?.("[data-schedule-save]")?.focus?.();
+}
+function clearPendingMemberSchedule(){
+ try{if(typeof sessionStorage!=="undefined")sessionStorage.removeItem(SCHEDULE_PENDING_KEY);}catch{}
+}
+function savePendingMemberSchedule(edit,requestBody){
+ const payload={memberId:edit.memberId,isNew:edit.isNew,name:edit.name,coach:edit.coach,startDate:edit.startDate,weekly:edit.weekly,minutes:edit.minutes,court:edit.court,totalSessions:edit.totalSessions,days:edit.days,timeByWeekday:edit.timeByWeekday,groupSlots:edit.groupSlots,expectedRevision:edit.expectedRevision};
+ edit.pendingRequest={requestBody:{...requestBody},draft:payload};
+ try{if(typeof sessionStorage!=="undefined")sessionStorage.setItem(SCHEDULE_PENDING_KEY,JSON.stringify(edit.pendingRequest));}catch{}
+}
+function restorePendingMemberSchedule(data){
+ if(browserMode||data?.role!=="admin"||memberScheduleEdit)return;
+ try{
+  if(typeof sessionStorage==="undefined")return;
+  const saved=JSON.parse(sessionStorage.getItem(SCHEDULE_PENDING_KEY)||"null");
+  if(!saved||!saved.requestBody||!saved.draft||saved.requestBody.memberId!==saved.draft.memberId||typeof saved.requestBody.requestId!=="string")return;
+  const draft=saved.draft;
+  if(typeof draft.name!=="string"||!Array.isArray(draft.days)||!Number.isInteger(draft.totalSessions))return;
+  memberScheduleEdit={...initialMemberSchedule(data.members?.find(m=>m.id===draft.memberId)||null),...draft,isNew:!!draft.isNew,preview:null,previewFingerprint:null,requestId:saved.requestBody.requestId,pendingRequest:saved};
+  renderMemberScheduleEditor();
+  $("notice").textContent="이전에 보낸 일정 저장의 응답을 확인하지 못했습니다. 같은 요청 ID로 재시도해 저장 결과를 확인하세요.";
+ }catch{}
 }
 function renderPass(m){
  if(state?.role!=="admin"||passEdit?.id!==m.id)return "";
@@ -1248,18 +1435,19 @@ function renderDashboard(){
 function render(){
  const slots=state?.slots??[];
  const active=daySlots(slots,date);
- const selectedDay=DAYS.find(d=>d.date===date)??DAYS[0];
+ const calendarDays=calendarDaysFor(date),selectedDay=calendarDays.find(d=>d.date===date)??calendarDays[0];
  const week=calendarMode==="week";
- const range=dateRange(DAYS[0].date,DAYS.at(-1).date);
+ const range=dateRange(calendarDays[0].date,calendarDays.at(-1).date);
  const heading=week?range:fullDate(date,selectedDay.label);
  const context=$("calendarDate");
  if(context&&context.textContent!==heading)context.textContent=heading;
- if($("sampleRange"))$("sampleRange").textContent=week?"시범 운영 기간 · 월~금":"시범 주간: "+range;
+ if($("sampleRange"))$("sampleRange").textContent=week?(calendarDays.length===5?"시범 운영 기간 · 월~금":"선택 주간 · 월~일"):(calendarDays.length===5?"시범 주간: ":"선택 주간: ")+range;
+ if($("scheduleDatePicker"))$("scheduleDatePicker").value=date;
  renderDashboard();
  if($("weekBoard"))$("weekBoard").hidden=!week;
  if($("dayBoard"))$("dayBoard").hidden=week;
  if($("calendarMode"))for(const b of $("calendarMode").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.modeView===calendarMode));
- if($("weekBoard"))$("weekBoard").innerHTML=!state?'<p class="empty">시간표를 불러오는 중입니다.</p>':DAYS.map(d=>{
+ if($("weekBoard"))$("weekBoard").innerHTML=!state?'<p class="empty">시간표를 불러오는 중입니다.</p>':calendarDays.map(d=>{
   const lessons=daySlots(slots,d.date);
   return '<section class="week-day"><h3><span>'+d.label+'</span> '+dateParts(d.date).day+'일 <small>'+lessons.length+'건</small></h3>'+
    (lessons.length?lessons.map(s=>{
@@ -1270,7 +1458,7 @@ function render(){
     return '<button type="button" class="week-lesson" data-slot-open="'+esc(s.id)+'" data-date="'+d.date+'" title="'+esc(s.title)+' · '+esc(s.court)+' · '+esc(COACH[s.coach]||s.coach)+'"><strong>'+esc(s.time)+'</strong><span class="week-names">'+names+'</span><small>'+meta+'</small></button>';
    }).join(""):'<p class="week-empty">수업 없음</p>')+'</section>';
  }).join("");
- $("dates").innerHTML=DAYS.map(d=>{
+ $("dates").innerHTML=calendarDays.map(d=>{
   const count=daySlots(slots,d.date).length;
   return '<button type="button" data-date="'+d.date+'" aria-pressed="'+(date===d.date)+'" aria-label="'+fullDate(d.date,d.label)+' · '+(count?'레슨 '+count+'건':'레슨 없음')+'"><span>'+d.label+'</span><strong>'+dateParts(d.date).day+'일</strong><small>'+(count?count+'건':'없음')+'</small></button>';
  }).join("");
@@ -1307,13 +1495,13 @@ function render(){
 }
 async function refresh(){
  const rev=++revision;clear();state=null;render();
- try{const data=await request("state");if(rev!==revision)return;state=data;render();}
+ try{const data=await request("state");if(rev!==revision)return;state=data;restorePendingMemberSchedule(data);render();}
  catch(e){if(rev===revision){if($("weekBoard"))$("weekBoard").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';$("slots").innerHTML='<p class="empty">시간표를 불러오지 못했습니다.</p>';stateError(e);}}
 }
 role.addEventListener("change",()=>{
- if(staffMode||busy||memberEdit){
+ if(staffMode||busy||memberEdit||assignmentEdit||passEdit||memberScheduleEdit){
   if(state)role.value=state.role;
-  if(memberEdit)stateError(new Error("레슨 메모를 저장하거나 편집을 취소한 뒤 역할을 바꿔 주세요."));
+  if(memberEdit||assignmentEdit||passEdit||memberScheduleEdit)stateError(new Error("열린 편집을 저장하거나 취소한 뒤 역할을 바꿔 주세요."));
   return;
  }
  drafts.clear();if($("memberSearch"))$("memberSearch").value="";refresh();
@@ -1323,6 +1511,138 @@ if($("memberSearch"))$("memberSearch").addEventListener("input",()=>{if(!busy)re
 $("memberSort")?.addEventListener("change",e=>{memberSort=e.target.value;if(!busy)renderMembers();});
 $("memberFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-member-filter]");if(!b||busy)return;memberFilter=b.dataset.memberFilter;renderMembers();renderRenewalDue();});
 function openMembersFiltered(filter,search){memberFilter=filter||"all";if($("memberSearch"))$("memberSearch").value=search||"";switchView("members");if(!search)$("memberFilters")?.querySelector("[aria-pressed=true]")?.focus();}
+function invalidateMemberSchedulePreview(keepOccurrences=false){
+ if(!memberScheduleEdit)return;
+ if(keepOccurrences&&memberScheduleEdit.preview)memberScheduleEdit.staleOccurrences=memberScheduleEdit.preview.occurrences||[];
+ if(!keepOccurrences)memberScheduleEdit.staleOccurrences=[];
+ memberScheduleEdit.preview=null;memberScheduleEdit.previewFingerprint=null;memberScheduleEdit.requestId=null;
+ const preview=$("memberSchedulePreview");if(preview)preview.innerHTML="";
+}
+function syncMemberScheduleDraft(form,keepGroups=false){
+ if(!memberScheduleEdit||!form)return;
+ const before=memberScheduleEdit,updated=readMemberScheduleForm(form);
+ if(!keepGroups&&Object.keys(before.groupSlots||{}).length&&$("notice"))$("notice").textContent="일정 정보를 바꾸어 기존 회차별 그룹 선택을 해제했습니다. 새 미리보기에서 다시 선택해 주세요.";
+ updated.groupSlots=keepGroups?{...before.groupSlots}:{};
+ updated.staleOccurrences=keepGroups?(before.preview?.occurrences||before.staleOccurrences||[]):[];
+ updated.preview=null;updated.previewFingerprint=null;updated.requestId=null;
+ memberScheduleEdit=updated;
+ const preview=$("memberSchedulePreview");if(preview)preview.innerHTML="";
+}
+async function previewMemberSchedule(form){
+ if(busy||browserMode||state?.role!=="admin"||!memberScheduleEdit)return;
+ syncMemberScheduleDraft(form,true);
+ const body=scheduleBody(memberScheduleEdit),problem=validateScheduleBody(body);
+ clear();if(problem){stateError(new Error(problem));return;}
+ if(scheduleDates(body.startDate,body.days,body.totalSessions).length!==body.totalSessions){stateError(new Error("선택한 요일로 요청한 레슨 횟수를 만들 수 없습니다."));return;}
+ const editing=memberScheduleEdit;
+ busy=true;role.disabled=true;for(const control of form.elements)control.disabled=true;
+ try{
+  const preview=await request("member-schedule-preview",body);
+  if(memberScheduleEdit!==editing)return;
+  if(!preview||!Array.isArray(preview.occurrences)||!Array.isArray(preview.conflicts))throw new Error("일정 미리보기 응답 형식을 확인해 주세요.");
+  if(typeof preview.revision==="string"||preview.revision===null)editing.expectedRevision=preview.revision;
+  editing.preview=preview;editing.staleOccurrences=preview.occurrences;editing.previewFingerprint=JSON.stringify(scheduleBody(editing));editing.requestId=null;
+  renderMemberScheduleEditor();
+ }catch(err){
+  stateError(err);
+  if(err?.data?.code==="STALE_SCHEDULE")await refreshMemberScheduleRevision(editing,true);
+  for(const control of form.elements)control.disabled=false;
+ }finally{busy=false;role.disabled=false;}
+}
+async function refreshMemberScheduleRevision(editing,preserveChoices=false){
+ try{
+  const latest=await request("state");
+  if(memberScheduleEdit!==editing)return;
+  state=latest;
+  const member=state.members?.find(m=>m.id===editing.memberId);
+  if(member&&typeof member.scheduleRevision==="string")editing.expectedRevision=member.scheduleRevision;
+  const occurrences=editing.preview?.occurrences||editing.staleOccurrences||[];
+  editing.preview=null;editing.previewFingerprint=null;editing.staleOccurrences=preserveChoices?occurrences:[];editing.requestId=null;
+  if(!preserveChoices)editing.groupSlots={};
+  renderMemberScheduleEditor();
+ }catch{}
+}
+async function saveMemberSchedule(){
+ if(busy||browserMode||state?.role!=="admin"||!memberScheduleEdit)return;
+ const e=memberScheduleEdit,pendingRetry=!!e.pendingRequest,body=pendingRetry?e.pendingRequest.requestBody:scheduleBody(e),fingerprint=JSON.stringify(scheduleBody(e));
+ if(!pendingRetry&&(!e.preview||e.previewFingerprint!==fingerprint)){invalidateMemberSchedulePreview();stateError(new Error("입력이 바뀌었습니다. 먼저 일정을 다시 미리보기 하세요."));return;}
+ if(!pendingRetry&&(e.preview.conflicts||[]).length){stateError(new Error("충돌을 해결한 뒤 다시 미리보기 하세요."));return;}
+ if(!window.confirm((pendingRetry?"같은 저장 요청을 재시도합니다. ":"")+(e.isNew?"새 회원 ":"")+body.name+" · 주"+body.weekly+"회 · "+body.totalSessions+"회 · "+body.days.map(d=>WEEKDAYS[d.weekday]+" "+d.time).join(", ")+" 일정으로 저장할까요? 수강권·결제 상태는 변경하지 않습니다."))return;
+ let requestBody;
+ if(pendingRetry)requestBody={...e.pendingRequest.requestBody};
+ else{
+  if(!e.requestId)e.requestId="schedule-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,12);
+  requestBody={...body,requestId:e.requestId};
+  savePendingMemberSchedule(e,requestBody);
+ }
+ const root=$("memberScheduleEditor"),form=root?.querySelector?.("[data-member-schedule]");
+ busy=true;role.disabled=true;if(form)for(const control of form.elements)control.disabled=true;
+ try{
+  state=await request("member-schedule",requestBody);
+  clearPendingMemberSchedule();
+  const name=body.name;memberScheduleEdit=null;render();
+  $("notice").textContent=(e.isNew?"회원 등록 및 반복 일정을 저장했습니다. ":"반복 일정을 저장했습니다. ")+name+" · 수강권 잔여와 결제 상태는 변경하지 않았습니다.";
+ }catch(err){
+  if(err?.status===409){
+   clearPendingMemberSchedule();e.pendingRequest=null;e.requestId=null;
+   const conflicts=Array.isArray(err?.data?.conflicts)?err.data.conflicts:[{date:"",time:"",reasons:[err.message||"저장 충돌"]}];
+   e.preview={...e.preview,conflicts};e.previewFingerprint=null;renderMemberScheduleEditor();
+   if(err?.data?.code==="STALE_SCHEDULE")await refreshMemberScheduleRevision(e,true);
+  }else if(Array.isArray(err?.data?.conflicts)){
+   e.preview={...e.preview,conflicts:err.data.conflicts};e.previewFingerprint=null;renderMemberScheduleEditor();
+  }
+  stateError(err);
+  if(err?.status!==409&&e.pendingRequest)renderMemberScheduleEditor();
+  const current=$("memberScheduleEditor")?.querySelector?.("[data-member-schedule]");
+  if(current)for(const control of current.elements)control.disabled=false;
+ }finally{busy=false;role.disabled=false;}
+}
+const scheduleEditor=$("memberScheduleEditor");
+if(scheduleEditor){
+ $("memberRegister")?.addEventListener("click",()=>{
+  if(busy||browserMode||state?.role!=="admin"||memberEdit||assignmentEdit||passEdit||memberScheduleEdit)return;
+  memberScheduleEdit=initialMemberSchedule(null);memberScheduleEdit.staleOccurrences=[];clear();renderMemberScheduleEditor();$("memberScheduleEditor")?.scrollIntoView?.({block:"nearest"});
+ });
+ scheduleEditor.addEventListener("click",e=>{
+  if(busy)return;
+  if(e.target.closest("[data-schedule-cancel]")){
+   if(memberScheduleEdit?.pendingRequest&&!window.confirm("저장 결과가 확인되지 않았습니다. 요청 기록을 지우면 저장이 끝났는지 확인하기 어려워 중복 등록 위험이 있습니다. 계속 취소할까요?"))return;
+   clearPendingMemberSchedule();memberScheduleEdit=null;clear();renderMembers();return;
+  }
+  const form=e.target.closest("[data-member-schedule]");
+  if(e.target.closest("[data-schedule-copy-time]")&&form&&memberScheduleEdit){
+   syncMemberScheduleDraft(form);
+   const source=Number(form.elements.copyFrom.value),selected=memberScheduleEdit.days,sourceDay=selected.find(d=>d.weekday===source);
+   if(!sourceDay){stateError(new Error("복사할 요일을 먼저 선택해 주세요."));return;}
+   for(const day of selected){day.time=sourceDay.time;memberScheduleEdit.timeByWeekday[day.weekday]=sourceDay.time;}
+   memberScheduleEdit.preview=null;memberScheduleEdit.previewFingerprint=null;memberScheduleEdit.requestId=null;
+   renderMemberScheduleEditor();return;
+  }
+  if(e.target.closest("[data-schedule-preview]")){if(form)void previewMemberSchedule(form);return;}
+  if(e.target.closest("[data-schedule-save]"))void saveMemberSchedule();
+ });
+ const updateScheduleDraft=e=>{
+  const form=e.target.closest("[data-member-schedule]");if(!form||!memberScheduleEdit)return;
+  if(e.target.dataset?.groupDate){
+   syncMemberScheduleDraft(form,true);
+   memberScheduleEdit.groupSlots[e.target.dataset.groupDate]=e.target.value;
+   invalidateMemberSchedulePreview(true);
+   renderMemberScheduleEditor();
+   return;
+  }
+  syncMemberScheduleDraft(form,false);
+  invalidateMemberSchedulePreview();
+  if(e.type==="change"){
+   for(let weekday=0;weekday<7;weekday++){
+    const enabled=form.elements["weekday"+weekday],time=form.elements["time"+weekday];
+    if(enabled&&time)time.disabled=!enabled.checked;
+   }
+   renderMemberScheduleEditor();
+  }
+ };
+ scheduleEditor.addEventListener("input",updateScheduleDraft);
+ scheduleEditor.addEventListener("change",updateScheduleDraft);
+}
 $("memberList")?.addEventListener("click",e=>{
  const b=e.target.closest("[data-member-lesson]");
  if(!b||busy)return;
@@ -1346,6 +1666,13 @@ $("dashboardBody")?.addEventListener("click",e=>{
 if(memberList){
  memberList.addEventListener("click",e=>{
   if(busy)return;
+  const scheduleButton=e.target.closest("[data-edit-schedule]");
+  if(scheduleButton?.dataset.editSchedule==="open"&&state?.role==="admin"){
+   const member=state.members.find(m=>m.id===scheduleButton.dataset.member);
+   if(!member||memberEdit||assignmentEdit||passEdit||memberScheduleEdit)return;
+   memberScheduleEdit=initialMemberSchedule(member);memberScheduleEdit.staleOccurrences=[];
+   clear();renderMemberScheduleEditor();$("memberScheduleEditor")?.scrollIntoView?.({block:"nearest"});return;
+  }
   const assignment=e.target.closest("[data-edit-assignment]");
   if(staffMode&&state?.role==="admin"&&assignment?.dataset.editAssignment){
    if(assignment.dataset.editAssignment==="cancel"&&assignmentEdit){assignmentEdit=null;clear();renderMembers();return;}
@@ -1357,7 +1684,7 @@ if(memberList){
   if(passBtn?.dataset?.editPass&&state?.role==="admin"){
    if(passBtn.dataset.editPass==="cancel"&&passEdit){passEdit=null;clear();renderMembers();return;}
    const m=state.members.find(m=>m.id===passBtn.dataset.member);
-   if(passBtn.dataset.editPass!=="open"||!m||memberEdit||assignmentEdit||passEdit)return;
+   if(passBtn.dataset.editPass!=="open"||!m||memberEdit||assignmentEdit||passEdit||memberScheduleEdit)return;
    const info=passInfo(m);
    passEdit={id:m.id,startDate:DAYS[0].date,weekly:info.weekly,minutes:info.minutes,added:info.weekly*PASS_PER_WEEKLY,paid:false};clear();renderMembers();$("member-pass-"+m.id+"-start")?.focus();return;
   }
@@ -1456,6 +1783,10 @@ if(memberList){
  });
 }
 document.querySelector(".tabs").addEventListener("click",e=>{if(busy)return;const b=e.target.closest("[data-view]");if(b)switchView(b.dataset.view);});
+$("scheduleDatePicker")?.addEventListener("change",e=>{
+ if(busy||!validISODate(e.target.value))return;
+ date=e.target.value;focusSlot=null;calendarMode="day";calendarModeChosen=true;clear();render();
+});
 $("calendarMode")?.addEventListener("click",e=>{
  const button=e.target.closest("[data-mode-view]");
  if(!button||busy)return;
@@ -1547,7 +1878,7 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 
 
 <section id="dashboard" aria-labelledby="dashboardHeading"><div class="rowhead"><div><p class="section-kicker">TODAY AT A GLANCE</p><h2 id="dashboardHeading">대시보드</h2><p id="dashboardScope"></p></div></div><div id="dashboardBody" class="dashboard"></div></section>
-<section id="schedule" hidden aria-labelledby="scheduleHeading"><div class="rowhead calendar-head"><div><p class="section-kicker">COURT SCHEDULE</p><h2 id="scheduleHeading">레슨 시간표</h2></div><div class="calendar-tools"><div id="calendarMode" class="calendar-modes" role="group" aria-label="시간표 보기"><button type="button" data-mode-view="day">하루 보기</button><button type="button" data-mode-view="week">주간 보기</button></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div></div>
+<section id="schedule" hidden aria-labelledby="scheduleHeading"><div class="rowhead calendar-head"><div><p class="section-kicker">COURT SCHEDULE</p><h2 id="scheduleHeading">레슨 시간표</h2></div><div class="calendar-tools"><label class="calendar-date-picker" for="scheduleDatePicker">날짜 이동<input id="scheduleDatePicker" type="date"></label><div id="calendarMode" class="calendar-modes" role="group" aria-label="시간표 보기"><button type="button" data-mode-view="day">하루 보기</button><button type="button" data-mode-view="week">주간 보기</button></div><button type="button" id="weekPreviewToggle" class="secondary" aria-expanded="false" aria-controls="weekPreview" hidden>다음 주 미리보기</button></div></div>
 <div class="calendar-context"><div class="calendar-context-copy"><h3 id="calendarDate" aria-live="polite" aria-atomic="true"></h3><p id="sampleRange"></p></div><span class="sample-tag">가상 시간표</span></div>
 <div id="weekPreview" class="staff-panel week-preview" aria-labelledby="weekPreviewHeading" hidden>
 <h3 id="weekPreviewHeading">다음 주 시간표 미리보기</h3>
@@ -1562,6 +1893,8 @@ if(staffFeature)checkStaff();else{show("workArea",true);refresh();}
 </section>
 <div class="member-toolbar"><div class="member-search"><label for="memberSearch">회원 이름 검색</label><input id="memberSearch" type="search" placeholder="가상 회원 이름을 입력하세요"></div><div class="member-sort" hidden id="memberSortWrap"><label for="memberSort">정렬</label><select id="memberSort"><option value="name">이름순</option><option value="remaining">잔여 적은 순</option><option value="renewal">재등록 임박 순</option><option value="coach">담당 코치순</option></select></div></div>
 <div id="memberFilters" class="member-filters" role="group" aria-label="회원 필터" hidden></div>
+<div id="memberScheduleActions" class="member-schedule-actions" hidden><button id="memberRegister" type="button" class="save">회원 등록 · 반복 일정</button><small id="memberScheduleServerRequired" hidden>이 기능은 서버 연결 후 사용할 수 있습니다.</small></div>
+<div id="memberScheduleEditor" hidden></div>
 <div id="memberTableHead" class="member-table-head" aria-hidden="true" hidden><span>회원</span><span>수강권·결제</span><span>레슨 메모</span><span>담당 코치</span><span>관리</span></div>
 <div id="memberList" class="members"></div></section>
 <section id="staffAccess" hidden aria-labelledby="staffAccessHeading">
