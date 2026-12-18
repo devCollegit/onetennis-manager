@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 import tempfile
@@ -80,6 +81,43 @@ class MemberScheduleTest(unittest.TestCase):
         initialize(self.db)
         self.assertEqual(edited, get_state(self.db, "admin"))
         self.assertEqual(edited, self.save("request-2", expectedRevision=revision, name="Edited", court="2코트"))
+
+    def test_replays_committed_legacy_save_without_preview_token(self):
+        request = "legacy-committed"
+        preview = self.preview()
+        committed = save_member_schedule(self.db, "admin", {
+            **self.payload, "requestId": request, "previewToken": preview["previewToken"]})
+        legacy_request = {**self.payload, "requestId": request}
+        legacy_digest = hashlib.sha256(json.dumps(
+            legacy_request, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+        with closing(connect(self.db)) as conn, conn:
+            conn.execute("UPDATE schedule_requests SET digest=? WHERE request_id=?",
+                         (legacy_digest, request))
+
+        recovered = save_member_schedule(self.db, "admin", legacy_request)
+
+        self.assertEqual(committed, recovered)
+        self.assertEqual(4, len(self.member(recovered)["lessons"]))
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(4, conn.execute(
+                "SELECT count(*) FROM schedule_lessons WHERE member_id='new-1'").fetchone()[0])
+            self.assertEqual(1, conn.execute(
+                "SELECT count(*) FROM schedule_requests WHERE request_id=?", (request,)).fetchone()[0])
+
+    def test_uncommitted_legacy_save_requires_fresh_preview_without_writes(self):
+        legacy_request = {**self.payload, "requestId": "legacy-uncommitted"}
+        with closing(connect(self.db)) as conn:
+            before = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                      for table in ("members", "slots", "attendance", "schedule_lessons",
+                                    "member_schedules", "schedule_created_slots", "schedule_requests")}
+
+        error = self.assert_error(lambda: save_member_schedule(self.db, "admin", legacy_request))
+
+        self.assertEqual((409, "STALE_PREVIEW"), (error.status, error.code))
+        with closing(connect(self.db)) as conn:
+            after = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                     for table in before}
+        self.assertEqual(before, after)
 
     def assert_error(self, callback):
         with self.assertRaises(ApiError) as error:

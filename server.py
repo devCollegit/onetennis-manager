@@ -692,8 +692,9 @@ KST = timezone(timedelta(hours=9))
 
 def parse_member_schedule(data, *, save):
     required = {"memberId", "name", "coach", "startDate", "weekly", "minutes", "court",
-                "days", "expectedRevision"} | ({"requestId", "previewToken"} if save else set())
-    if not isinstance(data, dict) or not required <= data.keys() or set(data) - required - {"groupSlots", "totalSessions"}:
+                "days", "expectedRevision"} | ({"requestId"} if save else set())
+    optional = {"groupSlots", "totalSessions"} | ({"previewToken"} if save else set())
+    if not isinstance(data, dict) or not required <= data.keys() or set(data) - required - optional:
         raise ApiError(400, "일정 요청 형식을 확인해 주세요.")
     member, name, coach = data["memberId"], data["name"], data["coach"]
     if not isinstance(member, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", member):
@@ -746,7 +747,7 @@ def parse_member_schedule(data, *, save):
         raise ApiError(400, "일정 버전을 확인해 주세요.")
     if save and (not isinstance(data["requestId"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data["requestId"])):
         raise ApiError(400, "요청 번호를 확인해 주세요.")
-    if save and (not isinstance(data["previewToken"], str)
+    if save and "previewToken" in data and (not isinstance(data["previewToken"], str)
                  or not re.fullmatch(r"[A-Za-z0-9_-]{32,64}\.[a-f0-9]{64}", data["previewToken"])):
         raise ApiError(400, "일정 미리보기를 먼저 확인해 주세요.")
     return {"startDate": start, "court": data["court"], "days": sorted(days, key=lambda x: x["weekday"]),
@@ -879,6 +880,8 @@ def save_member_schedule(db, role, data, *, include_assignment=False):
             if previous["digest"] != digest:
                 raise ApiError(409, "이미 사용한 요청 번호입니다.")
             return make_state(conn, role, include_assignment=include_assignment)
+        if "previewToken" not in data:
+            raise ApiError(409, "미리보기 이후 일정이 변경되었습니다. 다시 미리 보세요.", code="STALE_PREVIEW")
         plan = schedule_plan(conn, data, schedule)
         if plan["conflicts"]:
             first = plan["conflicts"][0]
