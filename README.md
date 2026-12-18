@@ -89,7 +89,23 @@ node qa/operator_desk_e2e.cjs
 
 `qa/pr_candidate_gate.cjs <snapshot.json>`은 외부에서 신뢰된 기본 브랜치의 필수 검사 목록과 PR/검사 상태를 수집한 JSON 스냅샷을 판별합니다. 후보가 되려면 열린 PR, 병합 가능 상태, 기본 브랜치와 현재 head SHA 일치, 필수 검사 성공, 승인 완료, 초안 아님, 변경 파일이 `web/styles.css` 허용 목록에만 있어야 합니다. 이 엄격한 허용 목록은 워크플로·검사·권한·결제·DB·이관·차감 변경을 포함한 코드 변경을 제외합니다.
 
-이 판별기는 GitHub 상태를 직접 수집하지 않고 PR 코드도 실행하지 않으며, 후보 표시만 합니다. 스냅샷의 출처 검증은 호출자가 책임져야 합니다. 이 저장소에는 이 판별기를 실행하는 권한 높은 워크플로 또는 자동 병합이 없습니다. 보호·승인 정책과 배포 설정은 그대로 두며, 자동 배포와 분리 확인 및 사람의 검토 전에는 자동 병합하지 않습니다. Playwright 검수는 실제 iPhone/Safari 동작이나 운영 데이터에 대한 검증이 아닙니다.
+이 판별기는 GitHub 상태를 직접 수집하지 않고 PR 코드도 실행하지 않으며, 후보 표시만 합니다. 스냅샷의 출처 검증은 호출자가 책임져야 합니다. 별도의 `OneTennis QA` 워크플로는 모든 PR과 `main` push에서 경로 필터 없이 실행되며 `contents: read` 권한만 가집니다. Python 및 JavaScript 회귀 테스트 후 Docker 이미지를 만들고, 실제 Chromium으로 loopback에만 바인딩한 격리 Docker 데모에 로그인해 수강권 시작과 4회·8회 반복 일정의 날짜 미리보기 및 저장 결과를 확인합니다. 실패는 체크 실패로 전파됩니다. 이 테스트는 임시 컨테이너 DB와 내장 가상 데이터만 사용하고, Render·실제 명단·운영 비밀 값에 연결하지 않습니다.
+
+### 필수 CI 검사와 Render 자동 배포 운영 절차
+
+이 저장소의 `OneTennis QA` 체크를 필수화하고 Render를 연결하는 작업은 관리자가 GitHub와 Render 대시보드에서 수행합니다. 이 PR은 보호 규칙, 승인 정책, 비밀 값, Deploy Hook 또는 `render.yaml`을 변경하지 않습니다.
+
+1. PR의 변경 사항을 사람이 검수한 뒤 GitHub `main` 보호 규칙(브랜치 보호 또는 Ruleset)의 필수 상태 검사에 정확한 이름 **`OneTennis QA`**를 추가합니다. 기존 리뷰 승인 수와 보호 정책은 완화하지 않습니다. Actions 탭의 PR 실행 결과에서 체크 이름과 로그를 확인합니다.
+2. Render 대시보드에서 서비스의 Git 저장소가 `devCollegit/onetennis-manager`, 배포 브랜치가 `main`인지 확인하고 **Auto-Deploy: After CI Checks Pass**를 선택합니다. Blueprint를 다시 적용하면 대시보드 설정이 바뀔 수 있으므로 적용 후에도 이 값을 재확인합니다. 초기 PR에는 Blueprint 설정을 넣지 않습니다.
+3. 첫 자동 배포가 끝나면 GitHub `main`의 커밋 SHA와 Render Events에 표시된 배포 SHA가 같은지 확인합니다. 실제 공개 데모를 열어 운영자 로그인, 회원·수강권, 일정 UI가 표시되고 동작하는지 가상 자료로 확인합니다. `OneTennis QA` 성공만으로 Render 배포나 실제 UI까지 검증했다고 간주하지 않습니다.
+4. 검사 실패 시 PR 병합과 후속 배포를 중단하고 Actions 로그의 실패 단계를 확인합니다. 배포 실패, SHA 불일치 또는 UI 오류가 있으면 다음 변경을 배포하지 말고 Render 대시보드에서 마지막으로 확인된 정상 배포로 롤백합니다. 롤백 후 배포 SHA와 실제 UI를 다시 확인하고, 원인이 해결되기 전에는 재배포하지 않습니다. PR에는 `OneTennis QA` 실행 링크와 실제 체크 결과를 남기고, 첫 배포 확인 시 양쪽 SHA와 UI 확인 결과도 기록합니다.
+
+### 이 QA 범위 밖의 미해결 항목
+
+- [#11](https://github.com/devCollegit/onetennis-manager/issues/11)은 일정 수정 미리보기와 확정 시점이 달라지는 경우 저장 거절 및 기존 수강권 보존을 요구합니다. 이 QA의 신규 일정 생성 날짜 검사는 해당 회귀를 해결하거나 통과 처리하지 않습니다.
+- [#12](https://github.com/devCollegit/onetennis-manager/issues/12)은 기존 반복 일정이 있는 DB에 첫 명단 이관을 시도할 때 변경 없이 중단하고 참조 무결성을 보존해야 하는 문제입니다. 이 QA는 명단 이관을 실행하지 않으며 이를 통과 처리하지 않습니다.
+
+이 두 이슈는 별도 구현·격리 검증 및 검토 전까지 미해결입니다. Playwright 검수는 실제 iPhone/Safari 동작이나 운영 데이터에 대한 검증이 아닙니다.
 
 ### 다음 주 시간표 미리보기
 

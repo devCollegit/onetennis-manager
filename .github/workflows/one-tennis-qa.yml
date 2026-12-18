@@ -1,0 +1,58 @@
+name: OneTennis QA
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    name: OneTennis QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Run Python regression tests
+        run: python3 -m unittest discover -q
+
+      - name: Run JavaScript regression tests
+        run: |
+          for test in test_*.cjs qa/*.test.cjs; do
+            node "$test"
+          done
+
+      - name: Install Chromium test browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1.66.1
+          npx playwright install --with-deps chromium
+
+      - name: Build isolated demo image
+        run: docker build --tag onetennis-qa .
+
+      - name: Test Docker demo with Chromium
+        run: |
+          docker run --detach --rm --name onetennis-qa --network host --env ONETENNIS_BIND=127.0.0.1 onetennis-qa
+          trap 'docker logs onetennis-qa || true; docker stop onetennis-qa >/dev/null 2>&1 || true' EXIT
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --noproxy '*' http://127.0.0.1:8000/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Docker demo did not become ready."
+            exit 1
+          fi
+
+          DEMO_BASE_URL=http://127.0.0.1:8000 node qa/docker_demo_e2e.cjs
