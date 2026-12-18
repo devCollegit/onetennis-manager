@@ -298,6 +298,8 @@ body.working .hero{display:none}
  .person select{grid-column:1/2}
  .person label{grid-column:2/3}
  .person .save{grid-column:3/4;width:auto}
+ /* 터치 권장 최소 44px (iOS HIG) */
+ .person select,.person label,.person .save,.members.dense .member-tools button{min-height:44px}
 }
 /* 주간 보기 컴팩트 */
 .week-day{padding:6px;gap:4px}

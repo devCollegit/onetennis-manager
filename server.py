@@ -21,7 +21,7 @@ from threading import RLock
 from urllib.parse import parse_qs, urlsplit
 
 from attendance_xlsx import MIME_TYPE as XLSX_MIME, make_attendance_workbook
-from sheet_import import roster_preview, seed_roster
+from sheet_import import RosterSeedRefused, roster_preview, seed_roster
 
 
 BASE = Path(__file__).resolve().parent
@@ -114,6 +114,18 @@ ENROLLMENTS = [
 
 PREVIEW_WEEK_START = "2026-12-21"
 PREVIEW_WEEK_END = "2026-12-25"
+DEMO_WEEK_START = "2026-12-14"  # 내장 가상 샘플의 시범 주간(월). 명단 이관 시엔 metadata week_start가 우선.
+
+
+def week_start(conn):
+    row = conn.execute("SELECT value FROM metadata WHERE key='week_start'").fetchone()
+    return row[0] if row else DEMO_WEEK_START
+
+
+def week_days(conn):
+    """월~금 ISO 날짜 5개. 화면 DAYS의 원본."""
+    first = date.fromisoformat(week_start(conn))
+    return [(first + timedelta(days=i)).isoformat() for i in range(5)]
 # Patterns are synthetic and separate from saved lessons. One extra Monday
 # row intentionally overlaps two resources for the operator to inspect.
 WEEKLY_PATTERNS = (
@@ -241,7 +253,9 @@ def get_import_preview(db, import_file=None, public=False):
 
 
 def get_week_preview(db):
-    first = datetime.fromisoformat(PREVIEW_WEEK_START)
+    with closing(connect(db)) as conn:
+        first = datetime.fromisoformat(week_start(conn)) + timedelta(days=7)
+    preview_start, preview_end = first.date().isoformat(), (first + timedelta(days=4)).date().isoformat()
     entries = [
         {"id": f"preview-{pattern}-{day}", "date": (first + timedelta(days=day)).date().isoformat(),
          "time": start, "duration": duration, "court": court, "coach": coach, "title": title}
@@ -254,7 +268,7 @@ def get_week_preview(db):
             dict(row) for row in conn.execute(
                 "SELECT id,date,time,duration,court,coach FROM slots "
                 "WHERE date BETWEEN ? AND ? ORDER BY date,time,id",
-                (PREVIEW_WEEK_START, PREVIEW_WEEK_END),
+                (preview_start, preview_end),
             )
         ]
 
@@ -278,7 +292,7 @@ def get_week_preview(db):
                 conflicts.extend({"resource": resource, **other_details}
                                  for resource in ("court", "coach") if entry[resource] == other[resource])
         entry["conflicts"] = conflicts
-    return {"weekStart": PREVIEW_WEEK_START, "weekEnd": PREVIEW_WEEK_END, "entries": entries}
+    return {"weekStart": preview_start, "weekEnd": preview_end, "entries": entries}
 
 
 class ApiError(Exception):
@@ -444,7 +458,7 @@ def make_state(conn, role, *, include_assignment=False):
             if (member := allowed.get(a["member_id"])) is not None
         ]
         slots.append(slot)
-    state = {"role": role, "slots": slots, "members": members}
+    state = {"role": role, "slots": slots, "members": members, "days": week_days(conn)}
     labels = coach_labels(conn)
     if labels:
         state["coachLabels"] = labels
@@ -1419,7 +1433,10 @@ def main():
         parser.error("--import-file refused: it looks like it still contains phone numbers (run 마스킹.py first)")
     initialize(args.db)
     if args.import_file:
-        seeded = seed_roster(args.db, read_import_file(args.import_file))
+        try:
+            seeded = seed_roster(args.db, read_import_file(args.import_file))
+        except RosterSeedRefused as refused:
+            parser.error(str(refused))
         if seeded.get("skipped"):
             print("가명 명단은 이미 DB에 있음" + ("" if seeded.get("same") else " (다른 명단, 덮어쓰지 않음)"), flush=True)
         else:

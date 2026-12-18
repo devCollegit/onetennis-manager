@@ -200,10 +200,25 @@ import hashlib
 import json
 import sqlite3
 
-WEEK_DATES = {"월": "2026-12-14", "화": "2026-12-15", "수": "2026-12-16", "목": "2026-12-17", "금": "2026-12-18"}
+DAY_ORDER = ["월", "화", "수", "목", "금"]
+
+
+def week_dates(today=None):
+    """오늘(KST)이 속한 주의 월~금. 주말이면 다음 주 월요일부터(시범 주간이 과거가 되지 않게)."""
+    from datetime import datetime, timedelta, timezone
+    today = today or datetime.now(timezone(timedelta(hours=9))).date()
+    monday = today - timedelta(days=today.weekday())
+    if today.weekday() >= 5:
+        monday += timedelta(days=7)
+    return {label: (monday + timedelta(days=i)).isoformat() for i, label in enumerate(DAY_ORDER)}
 PASS_PER_WEEKLY, PASS_WINDOW_DAYS, LESSON_MINUTES = 4, 35, 20
 # 시트는 2022년부터의 누적 기록이라, 수강권 2회분(70일) 안에 재등록한 회원만 이번 주 수업에 올린다.
-ACTIVE_SINCE = "2026-10-05"
+ACTIVE_WINDOW_DAYS = 70
+
+
+def active_since(week):
+    from datetime import date, timedelta
+    return (date.fromisoformat(week["월"]) - timedelta(days=ACTIVE_WINDOW_DAYS)).isoformat()
 # 시트 주인(담당 프로) 표시 이름. 회원 이름과 달리 원장이 밝힌 직원 이름이라 화면에 그대로 쓴다.
 SEED_COACH_LABELS = {"coach-a": "이승헌 프로"}
 
@@ -229,7 +244,11 @@ def roster_members(text):
     return out
 
 
-def seed_roster(db, text, coach="coach-a"):
+class RosterSeedRefused(RuntimeError):
+    """첫 이관을 안전하게 할 수 없는 DB."""
+
+
+def seed_roster(db, text, coach="coach-a", today=None):
     """DB에 가명 명단을 넣는다. 이미 같은 명단이 들어 있으면 건너뛴다. 반환: 요약 dict."""
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
     conn = sqlite3.connect(db)
@@ -240,16 +259,28 @@ def seed_roster(db, text, coach="coach-a"):
             marker = conn.execute("SELECT value FROM metadata WHERE key='roster_seed'").fetchone()
             if marker is not None:
                 return {"skipped": True, "same": marker[0] == digest}
+            # #12: 반복 일정이 이미 저장된 DB는 첫 이관 대상이 아니다. 아무것도 바꾸지 않고 중단.
+            existing = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            tables = {row[0] for row in existing}
+            busy = [t for t in ("member_schedules", "schedule_lessons", "schedule_created_slots", "schedule_requests")
+                    if t in tables and conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()]
+            if busy:
+                raise RosterSeedRefused(
+                    "이 DB에는 반복 일정 기록이 이미 있어 명단을 넣지 않았습니다(" + ", ".join(busy)
+                    + "). 빈 이관 대상 DB를 새로 지정해 주세요.")
             # 내장 가상 회원·수업은 치우고 명단만 보이게 한다
             for table in ("attendance_history", "attendance", "pass_history", "slots", "members"):
                 conn.execute(f"DELETE FROM {table}")
             members = roster_members(text)
+            week = week_dates(today)
+            since = active_since(week)
+            conn.execute("INSERT OR REPLACE INTO metadata VALUES ('week_start', ?)", (week["월"],))
             slot_groups = {}
             for n, m in enumerate(members, start=1):
                 member_id = f"r{n}"
                 weekly = m["weekly"] if m["weekly"] in (1, 2, 3) else 1
                 pass_start = m["renewal"] or m["start"] or ""
-                active = pass_start >= ACTIVE_SINCE
+                active = pass_start >= since
                 if active:
                     y, mo, d = (int(x) for x in pass_start.split("-"))
                     next_renewal = (date(y, mo, d) + timedelta(days=PASS_WINDOW_DAYS)).isoformat()
@@ -273,8 +304,8 @@ def seed_roster(db, text, coach="coach-a"):
                      note, weekly, pass_start, LESSON_MINUTES))
                 if m["time"] and active:
                     for day in m["days"]:
-                        if day in WEEK_DATES:
-                            slot_groups.setdefault((WEEK_DATES[day], m["time"], day), []).append(member_id)
+                        if day in week:
+                            slot_groups.setdefault((week[day], m["time"], day), []).append(member_id)
             for (slot_date, time, day), ids in sorted(slot_groups.items()):
                 slot_id = f"r-{slot_date}-{time.replace(':', '')}"
                 conn.execute("INSERT INTO slots VALUES (?,?,?,?,?,?,?)",
@@ -286,7 +317,8 @@ def seed_roster(db, text, coach="coach-a"):
             conn.execute("INSERT OR REPLACE INTO metadata VALUES ('coach_labels', ?)",
                          (json.dumps(SEED_COACH_LABELS, ensure_ascii=False),))
             return {"skipped": False, "members": len(members),
-                    "active": sum(1 for m in members if (m["renewal"] or m["start"] or "") >= ACTIVE_SINCE),
+                    "active": sum(1 for m in members if (m["renewal"] or m["start"] or "") >= since),
+                    "weekStart": week["월"], "activeSince": since,
                     "slots": len(slot_groups),
                     "enrollments": sum(len(v) for v in slot_groups.values())}
     finally:

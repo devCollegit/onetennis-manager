@@ -157,7 +157,8 @@ class ImportPreviewTest(unittest.TestCase):
 
     def test_seed_roster_puts_pseudonymous_members_into_demo_db(self):
         import sqlite3
-        from sheet_import import ACTIVE_SINCE, roster_members, seed_roster
+        from datetime import date
+        from sheet_import import roster_members, seed_roster
         members = roster_members(self.ROSTER)
         self.assertEqual(["가상회원 하나", "가상회원 둘", "가상회원 셋", "가상회원 넷", "가상회원 다섯"],
                          [m["name"] for m in members])
@@ -169,8 +170,10 @@ class ImportPreviewTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         db = Path(temp.name) / "seed.sqlite3"
         initialize(db)
-        result = seed_roster(db, self.ROSTER)
+        result = seed_roster(db, self.ROSTER, today=date(2026, 12, 16))
         self.assertFalse(result["skipped"])
+        self.assertEqual("2026-12-14", result["weekStart"])
+        self.assertEqual("2026-10-05", result["activeSince"])
         self.assertEqual(5, result["members"])
         # 하나(월수 18:40, 11-04), 둘(화목 10:20, 11-20)만 최근 재등록 + 시간 있음 → 4개 수업
         self.assertEqual(4, result["slots"])
@@ -197,7 +200,69 @@ class ImportPreviewTest(unittest.TestCase):
         again = seed_roster(db, self.ROSTER)
         self.assertTrue(again["skipped"])
         self.assertTrue(again["same"])
-        self.assertTrue(ACTIVE_SINCE < "2026-12-14")
+
+    def test_seed_week_follows_today_and_state_exposes_days(self):
+        import sqlite3
+        from datetime import date
+        from server import get_state, get_week_preview
+        from sheet_import import seed_roster, week_dates
+        self.assertEqual("2026-12-21", week_dates(date(2026, 12, 19))["월"], "주말이면 다음 주로")
+        self.assertEqual("2026-12-14", week_dates(date(2026, 12, 18))["월"])
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = Path(temp.name) / "week.sqlite3"
+        initialize(db)
+        demo = get_state(db, "admin")
+        self.assertEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"], demo["days"],
+                         "내장 가상 샘플은 고정 주간을 유지한다")
+        self.assertEqual("2026-12-21", get_week_preview(db)["weekStart"])
+        result = seed_roster(db, self.ROSTER, today=date(2027, 1, 6))
+        self.assertEqual("2027-01-04", result["weekStart"])
+        self.assertEqual("2026-10-26", result["activeSince"])
+        state = get_state(db, "admin")
+        self.assertEqual(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"], state["days"])
+        self.assertTrue(state["slots"], "70일 안 재등록 회원이 그 주 수업에 들어간다")
+        self.assertTrue(all(s["date"] in state["days"] for s in state["slots"]))
+        self.assertEqual("2027-01-11", get_week_preview(db)["weekStart"], "다음 주 미리보기도 따라간다")
+        with closing(sqlite3.connect(db)) as conn:
+            self.assertEqual("2027-01-04", conn.execute("SELECT value FROM metadata WHERE key='week_start'").fetchone()[0])
+
+    def test_seed_refuses_db_with_recurring_schedules_and_keeps_integrity(self):
+        import sqlite3
+        from datetime import datetime, timedelta
+        from server import KST, save_member_schedule
+        from sheet_import import RosterSeedRefused, seed_roster
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = Path(temp.name) / "busy.sqlite3"
+        initialize(db)
+        start = (datetime.now(KST).date() + timedelta(days=14)).isoformat()
+        save_member_schedule(db, "admin", {
+            "memberId": "new-1", "name": "New", "coach": "coach-a", "startDate": start, "weekly": 1,
+            "minutes": 20, "court": "1코트", "days": [{"weekday": 1, "time": "10:00"}],
+            "expectedRevision": None, "totalSessions": 4, "requestId": "req-1"})
+        with closing(sqlite3.connect(db)) as conn:
+            before = conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], \
+                conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0]
+        with self.assertRaises(RosterSeedRefused):
+            seed_roster(db, self.ROSTER)
+        with closing(sqlite3.connect(db)) as conn:
+            after = conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], \
+                conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0]
+            self.assertEqual(before, after, "거절 시 아무것도 바뀌지 않는다")
+            self.assertIsNone(conn.execute("SELECT value FROM metadata WHERE key='roster_seed'").fetchone())
+            self.assertEqual([], conn.execute("PRAGMA foreign_key_check").fetchall())
+
+        fresh = Path(temp.name) / "fresh.sqlite3"
+        initialize(fresh)
+        self.assertFalse(seed_roster(fresh, self.ROSTER)["skipped"])
+        self.assertTrue(seed_roster(fresh, self.ROSTER)["skipped"])
+        with closing(sqlite3.connect(fresh)) as conn:
+            self.assertEqual([], conn.execute("PRAGMA foreign_key_check").fetchall())
+            orphans = conn.execute(
+                "SELECT COUNT(*) FROM attendance a WHERE NOT EXISTS (SELECT 1 FROM members m WHERE m.id=a.member_id)"
+                " OR NOT EXISTS (SELECT 1 FROM slots s WHERE s.id=a.slot_id)").fetchone()[0]
+            self.assertEqual(0, orphans)
 
 
 if __name__ == "__main__":
