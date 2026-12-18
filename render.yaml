@@ -3,7 +3,7 @@ services:
     name: onetennis-demo
     runtime: docker
     plan: free
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     healthCheckPath: /
     envVars:
       - key: ONETENNIS_PUBLIC_HOST
