@@ -230,17 +230,19 @@ class ImportPreviewTest(unittest.TestCase):
     def test_seed_refuses_db_with_recurring_schedules_and_keeps_integrity(self):
         import sqlite3
         from datetime import datetime, timedelta
-        from server import KST, save_member_schedule
+        from server import KST, member_schedule_preview, save_member_schedule
         from sheet_import import RosterSeedRefused, seed_roster
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         db = Path(temp.name) / "busy.sqlite3"
         initialize(db)
         start = (datetime.now(KST).date() + timedelta(days=14)).isoformat()
-        save_member_schedule(db, "admin", {
+        request = {
             "memberId": "new-1", "name": "New", "coach": "coach-a", "startDate": start, "weekly": 1,
             "minutes": 20, "court": "1코트", "days": [{"weekday": 1, "time": "10:00"}],
-            "expectedRevision": None, "totalSessions": 4, "requestId": "req-1"})
+            "expectedRevision": None, "totalSessions": 4}
+        plan = member_schedule_preview(db, "admin", request)
+        save_member_schedule(db, "admin", {**request, "requestId": "req-1", "previewToken": plan["previewToken"]})
         with closing(sqlite3.connect(db)) as conn:
             before = conn.execute("SELECT COUNT(*) FROM members").fetchone()[0], \
                 conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0]
