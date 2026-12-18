@@ -4,6 +4,7 @@ import argparse
 import os
 import csv
 import hashlib
+import hmac
 import io
 import json
 import re
@@ -33,6 +34,7 @@ COACH_ROLES = ("coach-a", "coach-b")
 # 원장 답변(2026-12-14): 주1회=4회, 주2회=8회, 주3회=12회. 소진 기간은 5주 이내(잘 지켜지지 않음) → 안내만, 강제 없음.
 PASS_PER_WEEKLY = 4
 PASS_WINDOW_DAYS = 35
+SCHEDULE_PREVIEW_KEY = secrets.token_bytes(32)
 PASS_START_DEFAULT = "2026-12-14"
 # 김수현 전달(2026-12-14 13:31): 주1회 20·30·40분, 주2회 20·30분, 주3회 20분.
 LESSON_MINUTES = (20, 30, 40)
@@ -690,7 +692,7 @@ KST = timezone(timedelta(hours=9))
 
 def parse_member_schedule(data, *, save):
     required = {"memberId", "name", "coach", "startDate", "weekly", "minutes", "court",
-                "days", "expectedRevision"} | ({"requestId"} if save else set())
+                "days", "expectedRevision"} | ({"requestId", "previewToken"} if save else set())
     if not isinstance(data, dict) or not required <= data.keys() or set(data) - required - {"groupSlots", "totalSessions"}:
         raise ApiError(400, "일정 요청 형식을 확인해 주세요.")
     member, name, coach = data["memberId"], data["name"], data["coach"]
@@ -744,8 +746,20 @@ def parse_member_schedule(data, *, save):
         raise ApiError(400, "일정 버전을 확인해 주세요.")
     if save and (not isinstance(data["requestId"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data["requestId"])):
         raise ApiError(400, "요청 번호를 확인해 주세요.")
+    if save and (not isinstance(data["previewToken"], str)
+                 or not re.fullmatch(r"[A-Za-z0-9_-]{32,64}\.[a-f0-9]{64}", data["previewToken"])):
+        raise ApiError(400, "일정 미리보기를 먼저 확인해 주세요.")
     return {"startDate": start, "court": data["court"], "days": sorted(days, key=lambda x: x["weekday"]),
             "weekly": weekly, "minutes": minutes, "totalSessions": total, "groupSlots": groups}
+
+
+def schedule_preview_token(data, schedule, plan, nonce=None):
+    nonce = nonce or secrets.token_urlsafe(24)
+    preview_data = {key: value for key, value in data.items() if key not in {"requestId", "previewToken"}}
+    payload = json.dumps({"request": preview_data, "schedule": schedule, "plan": plan},
+                         sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    signature = hmac.new(SCHEDULE_PREVIEW_KEY, (nonce + payload).encode(), hashlib.sha256).hexdigest()
+    return f"{nonce}.{signature}"
 
 
 def schedule_plan(conn, data, schedule):
@@ -849,7 +863,8 @@ def member_schedule_preview(db, role, data, *, include_assignment=False):
     schedule = parse_member_schedule(data, save=False)
     with closing(connect(db)) as conn, conn:
         conn.execute("BEGIN")
-        return schedule_plan(conn, data, schedule)
+        plan = schedule_plan(conn, data, schedule)
+        return {**plan, "previewToken": schedule_preview_token(data, schedule, plan)}
 
 
 def save_member_schedule(db, role, data, *, include_assignment=False):
@@ -868,12 +883,14 @@ def save_member_schedule(db, role, data, *, include_assignment=False):
         if plan["conflicts"]:
             first = plan["conflicts"][0]
             raise ApiError(409, f"{first['date']} {first['time']} 수업이 겹칩니다.", details=plan["conflicts"])
+        expected_token = schedule_preview_token(data, schedule, plan, data["previewToken"].split(".", 1)[0])
+        if not hmac.compare_digest(data["previewToken"], expected_token):
+            raise ApiError(409, "미리보기 이후 일정이 변경되었습니다. 다시 미리 보세요.", code="STALE_PREVIEW")
         member = data["memberId"]
-        conn.execute("""INSERT INTO members(id,name,coach,remaining,next_renewal,paid,weekly,lesson_minutes)
-                        VALUES(?,?,?,0,'',0,?,?)
-                        ON CONFLICT(id) DO UPDATE SET name=excluded.name,coach=excluded.coach,
-                            weekly=excluded.weekly,lesson_minutes=excluded.lesson_minutes""",
-                     (member, data["name"].strip(), data["coach"], schedule["weekly"], schedule["minutes"]))
+        conn.execute("""INSERT INTO members(id,name,coach,remaining,next_renewal,paid)
+                        VALUES(?,?,?,0,'',0)
+                        ON CONFLICT(id) DO UPDATE SET name=excluded.name,coach=excluded.coach""",
+                     (member, data["name"].strip(), data["coach"]))
         for row in plan["changes"]["removed"]:
             slot = row["slotId"]
             conn.execute("DELETE FROM schedule_lessons WHERE member_id=? AND slot_id=?", (member, slot))

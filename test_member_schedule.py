@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from server import (ApiError, KST, StaffDemo, connect, get_state, initialize, make_handler,
-                    member_schedule_preview, save_attendance, save_member_schedule)
+                    member_schedule_preview, save_attendance, save_member_pass, save_member_schedule)
 
 
 class MemberScheduleTest(unittest.TestCase):
@@ -28,6 +28,7 @@ class MemberScheduleTest(unittest.TestCase):
                                         {"weekday": 3, "time": "10:00"}],
             "expectedRevision": None, "totalSessions": 4,
         }
+        self.preview_tokens = {}
 
     def preview(self, **changes):
         if changes.get("memberId") == "m5" and "expectedRevision" not in changes:
@@ -37,7 +38,13 @@ class MemberScheduleTest(unittest.TestCase):
     def save(self, request="request-1", **changes):
         if changes.get("memberId") == "m5" and "expectedRevision" not in changes:
             changes["expectedRevision"] = self.member(get_state(self.db, "admin"), "m5")["scheduleRevision"]
-        return save_member_schedule(self.db, "admin", {**self.payload, **changes, "requestId": request})
+        data = {**self.payload, **changes}
+        key = (request, json.dumps(data, sort_keys=True, separators=(",", ":")))
+        if key not in self.preview_tokens:
+            self.preview_tokens[key] = member_schedule_preview(
+                self.db, "admin", data)["previewToken"]
+        return save_member_schedule(self.db, "admin", {
+            **data, "requestId": request, "previewToken": self.preview_tokens[key]})
 
     def member(self, state, member="new-1"):
         return next(m for m in state["members"] if m["id"] == member)
@@ -54,6 +61,7 @@ class MemberScheduleTest(unittest.TestCase):
         self.assertEqual((0, False, None, ""), (member["remaining"], member["paid"],
                                                 member["passStart"], member["nextRenewal"]))
         self.assertEqual(4, member["schedule"]["totalSessions"])
+        self.assertEqual((1, 20), (member["weekly"], member["lessonMinutes"]))
         self.assertEqual(4, len(member["lessons"]))
         self.assertEqual(state, self.save())
         with self.assertRaises(ApiError) as error:
@@ -124,6 +132,119 @@ class MemberScheduleTest(unittest.TestCase):
             self.assertEqual(2, conn.execute("SELECT count(*) FROM attendance_history WHERE slot_id=?", (lesson["slotId"],)).fetchone()[0])
         self.assertEqual(409, self.assert_error(lambda: self.save(
             "coach", memberId="m5", coach="coach-b", expectedRevision=self.member(state, "m5")["scheduleRevision"])).status)
+
+    def test_schedule_edit_preserves_existing_pass_and_history(self):
+        save_member_pass(self.db, "admin", {
+            "memberId": "m5", "startDate": "2026-12-18", "weekly": 3,
+            "minutes": 20, "added": 4, "paid": True,
+        })
+        before = self.member(get_state(self.db, "admin"), "m5")
+        with closing(connect(self.db)) as conn:
+            history_before = [tuple(row) for row in conn.execute(
+                "SELECT * FROM pass_history WHERE member_id='m5' ORDER BY id")]
+
+        state = self.save("pass-separation", memberId="m5", weekly=1, minutes=40,
+                          days=[{"weekday": 0, "time": "10:00"}])
+        after = self.member(state, "m5")
+        self.assertEqual(
+            (before["weekly"], before["lessonMinutes"], before["remaining"], before["paid"],
+             before["passStart"], before["nextRenewal"]),
+            (after["weekly"], after["lessonMinutes"], after["remaining"], after["paid"],
+             after["passStart"], after["nextRenewal"]))
+        self.assertEqual((1, 40), (after["schedule"]["weekly"], after["schedule"]["minutes"]))
+        self.assertEqual(4, len(after["lessons"]))
+        self.assertTrue(all(lesson["duration"] == 40 for lesson in after["lessons"]))
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(history_before, [tuple(row) for row in conn.execute(
+                "SELECT * FROM pass_history WHERE member_id='m5' ORDER BY id")])
+
+    def test_save_rejects_plan_changed_after_preview_and_new_preview_is_saved(self):
+        class BeforeLesson(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2030, 1, 1, 12, 0, tzinfo=tz)
+
+        class BeforeChangedTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2030, 1, 7, 16, 59, tzinfo=tz)
+
+        class AtChangedTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2030, 1, 7, 17, 0, tzinfo=tz)
+
+        initial = {
+            "memberId": "m5", "name": "Existing", "coach": "coach-a",
+            "startDate": "2030-01-07", "weekly": 1, "minutes": 20,
+            "court": "1코트", "days": [{"weekday": 0, "time": "18:00"}],
+            "expectedRevision": self.member(get_state(self.db, "admin"), "m5")["scheduleRevision"],
+            "totalSessions": 4,
+        }
+        with patch("server.datetime", BeforeLesson):
+            self.save("initial-monday", **initial)
+
+        edit = {**initial, "days": [{"weekday": 0, "time": "17:00"}],
+                "expectedRevision": self.member(get_state(self.db, "admin"), "m5")["scheduleRevision"]}
+        with patch("server.datetime", BeforeChangedTime):
+            preview = member_schedule_preview(self.db, "admin", edit)
+            self.assertEqual(["2030-01-07", "2030-01-14", "2030-01-21", "2030-01-28"],
+                             [row["date"] for row in preview["occurrences"]])
+
+        def snapshot():
+            with closing(connect(self.db)) as conn:
+                tables = ("members", "slots", "attendance", "attendance_history", "pass_history",
+                          "schedule_lessons", "member_schedules", "schedule_created_slots", "schedule_requests")
+                return {table: [tuple(row) for row in conn.execute(
+                    f"SELECT * FROM {table} ORDER BY rowid")] for table in tables}
+
+        before = snapshot()
+        with patch("server.datetime", AtChangedTime):
+            error = self.assert_error(lambda: save_member_schedule(self.db, "admin", {
+                **edit, "requestId": "stale-time-preview", "previewToken": preview["previewToken"]}))
+            self.assertEqual((409, "STALE_PREVIEW"), (error.status, error.code))
+        self.assertEqual(before, snapshot())
+
+        with patch("server.datetime", AtChangedTime):
+            fresh = member_schedule_preview(self.db, "admin", edit)
+            self.assertEqual(["2030-01-14", "2030-01-21", "2030-01-28", "2030-02-04"],
+                             [row["date"] for row in fresh["occurrences"]])
+            state = save_member_schedule(self.db, "admin", {
+                **edit, "requestId": "fresh-time-preview", "previewToken": fresh["previewToken"]})
+        self.assertEqual([row["date"] for row in fresh["occurrences"]],
+                         [row["date"] for row in self.member(state, "m5")["lessons"]])
+
+    def test_concurrent_schedule_saves_keep_eight_session_and_revision_rules(self):
+        revision = self.member(get_state(self.db, "admin"), "m5")["scheduleRevision"]
+        common = {**self.payload, "memberId": "m5", "name": "Concurrent",
+                  "expectedRevision": revision, "totalSessions": 8}
+        requests = []
+        for request, court in (("concurrent-a", "1코트"), ("concurrent-b", "2코트")):
+            data = {**common, "court": court}
+            preview = member_schedule_preview(self.db, "admin", data)
+            requests.append({**data, "requestId": request, "previewToken": preview["previewToken"]})
+
+        barrier = threading.Barrier(2)
+        results = []
+
+        def save(data):
+            barrier.wait()
+            try:
+                save_member_schedule(self.db, "admin", data)
+                results.append((200, None))
+            except ApiError as error:
+                results.append((error.status, error.code))
+
+        workers = [threading.Thread(target=save, args=(data,)) for data in requests]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(5)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertEqual([(200, None), (409, "STALE_SCHEDULE")], sorted(results))
+        self.assertEqual(8, len(self.member(get_state(self.db, "admin"), "m5")["lessons"]))
+        with closing(connect(self.db)) as conn:
+            self.assertEqual(1, conn.execute("SELECT count(*) FROM schedule_requests").fetchone()[0])
 
     def test_member_conflict_and_preserved_count_limit(self):
         state = self.save(totalSessions=8)
@@ -356,21 +477,23 @@ class MemberScheduleTest(unittest.TestCase):
         payload = {**self.payload, "minutes": 40}
         status, preview, _ = call("/api/member-schedule-preview", payload, admin)
         self.assertEqual(200, status)
+        self.assertIn("previewToken", preview)
         self.assertTrue(all(x["duration"] == 40 for x in preview["occurrences"]))
         first = preview["occurrences"][0]
         with closing(connect(self.db)) as conn, conn:
             conn.execute("INSERT INTO slots VALUES (?,?,?,?,?,?,?)",
                          ("conflict", first["date"], first["time"], 30, "1코트", "coach-a", "개인"))
-        status, body, _ = call("/api/member-schedule", {**payload, "requestId": "r"}, admin)
+        save_body = {**payload, "requestId": "r", "previewToken": preview["previewToken"]}
+        status, body, _ = call("/api/member-schedule", save_body, admin)
         self.assertEqual(409, status)
         self.assertEqual("conflict", body["conflicts"][0]["slotId"])
         self.assertIn(first["date"], body["error"])
         with closing(connect(self.db)) as conn, conn:
             conn.execute("DELETE FROM slots WHERE id='conflict'")
-        status, body, _ = call("/api/member-schedule", {**payload, "requestId": "r"}, admin)
+        status, body, _ = call("/api/member-schedule", save_body, admin)
         self.assertEqual(200, status)
         self.assertTrue(all(x["duration"] == 40 for x in self.member(body)["lessons"]))
-        status, body, _ = call("/api/member-schedule", {**payload, "requestId": "new"}, admin)
+        status, body, _ = call("/api/member-schedule", {**save_body, "requestId": "new"}, admin)
         self.assertEqual((409, "STALE_SCHEDULE"), (status, body["code"]))
 
 

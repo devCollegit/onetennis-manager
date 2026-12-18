@@ -1255,7 +1255,7 @@ async function saveMemberSchedule(){
  if(pendingRetry)requestBody={...e.pendingRequest.requestBody};
  else{
   if(!e.requestId)e.requestId="schedule-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,12);
-  requestBody={...body,requestId:e.requestId};
+  requestBody={...body,requestId:e.requestId,previewToken:e.preview.previewToken};
   savePendingMemberSchedule(e,requestBody);
  }
  const root=$("memberScheduleEditor"),form=root?.querySelector?.("[data-member-schedule]");
@@ -1268,9 +1268,13 @@ async function saveMemberSchedule(){
  }catch(err){
   if(err?.status===409){
    clearPendingMemberSchedule();e.pendingRequest=null;e.requestId=null;
-   const conflicts=Array.isArray(err?.data?.conflicts)?err.data.conflicts:[{date:"",time:"",reasons:[err.message||"저장 충돌"]}];
-   e.preview={...e.preview,conflicts};e.previewFingerprint=null;renderMemberScheduleEditor();
-   if(err?.data?.code==="STALE_SCHEDULE")await refreshMemberScheduleRevision(e,true);
+   if(err?.data?.code==="STALE_PREVIEW"){
+    e.preview=null;e.previewFingerprint=null;renderMemberScheduleEditor();
+   }else{
+    const conflicts=Array.isArray(err?.data?.conflicts)?err.data.conflicts:[{date:"",time:"",reasons:[err.message||"저장 충돌"]}];
+    e.preview={...e.preview,conflicts};e.previewFingerprint=null;renderMemberScheduleEditor();
+   }
+   if(["STALE_SCHEDULE","STALE_PREVIEW"].includes(err?.data?.code))await refreshMemberScheduleRevision(e,true);
   }else if(Array.isArray(err?.data?.conflicts)){
    e.preview={...e.preview,conflicts:err.data.conflicts};e.previewFingerprint=null;renderMemberScheduleEditor();
   }

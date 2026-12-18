@@ -55,25 +55,27 @@ function stateFor(){
  ];
  return {role:"admin",members,slots};
 }
-function boot({storage=new Map(),failFirstSave=false,staleFirstSave=false,conflictFirstSave=false,mode="server"}={}){
+function boot({storage=new Map(),failFirstSave=false,staleFirstSave=false,stalePreviewFirstSave=false,conflictFirstSave=false,mode="server"}={}){
  const ids="role dates metrics slots memberList memberScope memberSearch notice error schedule members modeLabel reset tabs attendanceHistory historyList dashboardBody calendarDate sampleRange weekBoard dayBoard calendarMode weekPreviewToggle deductPolicy scheduleDatePicker memberScheduleActions memberRegister memberScheduleServerRequired memberScheduleEditor memberSortWrap memberTableHead memberFilters".split(" ");
  const ui=Object.fromEntries(ids.map(id=>[id,new Element(id)]));ui.role.value="admin";
  const document={documentElement:{dataset:{mode}},body:{classList:{toggle(){}}},getElementById:id=>ui[id],querySelector:()=>ui.tabs,querySelectorAll:()=>[]};
- const savedState=stateFor(),requests=[];let saveCalls=0,latestRevision="rev-1",previewRevision="rev-2";
+ const savedState=stateFor(),requests=[];let saveCalls=0,previewCalls=0,latestRevision="rev-1",previewRevision="rev-2";
  const fetch=async(url,options={})=>{
   if(options.method==="POST"){
    const body=JSON.parse(options.body);requests.push({url,body});
    if(url.includes("member-schedule-preview")){
+    previewCalls++;
     const occurrences=[
      {number:1,date:"2027-01-12",time:"17:10",duration:40,court:"1코트",coach:"coach-a",slotId:"protected-1",preserved:true},
      {number:2,date:"2027-01-19",time:"17:10",duration:40,court:"1코트",coach:"coach-a",preserved:false},
      {number:3,date:"2027-01-21",time:"18:30",duration:40,court:"1코트",coach:"coach-a",preserved:false}
     ];
-    return {ok:true,json:async()=>({occurrences,conflicts:[],changes:{removed:[{date:"2027-01-12",status:"present",protected:true}],added:[]},revision:previewRevision})};
+    return {ok:true,json:async()=>({occurrences,conflicts:[],changes:{removed:[{date:"2027-01-12",status:"present",protected:true}],added:[]},revision:previewRevision,previewToken:"preview-token-"+previewCalls})};
    }
    if(url.includes("member-schedule")){
     saveCalls++;
     if(staleFirstSave&&saveCalls===1){latestRevision="rev-3";previewRevision="rev-3";return {ok:false,status:409,json:async()=>({error:"일정이 변경되었습니다. 다시 불러와 주세요.",code:"STALE_SCHEDULE"})};}
+    if(stalePreviewFirstSave&&saveCalls===1)return {ok:false,status:409,json:async()=>({error:"미리보기 이후 일정이 변경되었습니다. 다시 미리 보세요.",code:"STALE_PREVIEW"})};
     if(conflictFirstSave&&saveCalls===1)return {ok:false,status:409,json:async()=>({error:"수업 시간이 겹칩니다.",conflicts:[{date:"2027-01-19",time:"17:10",slotId:"group-valid",reasons:["court"]}]})};
     if(failFirstSave&&saveCalls===1)return {ok:false,status:503,json:async()=>({error:"일시 저장 실패"})};
     return {ok:true,json:async()=>savedState};
@@ -146,6 +148,7 @@ function setDays(ui){
  const failed=first.requests.find(r=>r.url.includes("member-schedule?"));
  assert.ok(failed);
  assert.equal(failed.body.memberId,"existing_member_1");
+ assert.equal(failed.body.previewToken,"preview-token-2");
  assert.equal(failed.body.requestId,JSON.parse(storage.get("one-tennis-pending-member-schedule-v1")).requestBody.requestId);
  assert.match(first.ui.memberScheduleEditor.innerHTML,/저장 응답 미확인/);
  const savedPayload=JSON.parse(storage.get("one-tennis-pending-member-schedule-v1")).requestBody;
@@ -180,6 +183,15 @@ function setDays(ui){
  assert.match(conflict.ui.memberScheduleEditor.innerHTML,/충돌 1건/);
  assert.match(conflict.ui.memberScheduleEditor.innerHTML,/group-valid/);
  assert.match(conflict.ui.memberScheduleEditor.innerHTML,/코트 일정 충돌|court/);
+
+ const changedPlan=boot({stalePreviewFirstSave:true});await tick();editClick(changedPlan.ui);
+ await clickAction(changedPlan.ui,"preview");await tick();
+ await clickAction(changedPlan.ui,"save");await tick();
+ assert.doesNotMatch(changedPlan.ui.memberScheduleEditor.innerHTML,/저장 응답 미확인/);
+ await clickAction(changedPlan.ui,"preview");await tick();
+ await clickAction(changedPlan.ui,"save");await tick();
+ const changedPlanSave=changedPlan.requests.filter(r=>r.url.includes("member-schedule?")).at(-1);
+ assert.equal(changedPlanSave.body.previewToken,"preview-token-2");
 
  const create=boot();await tick();create.ui.memberRegister.events.click();
  input(create.ui,"name","새 회원");input(create.ui,"startDate","2027-01-04");
