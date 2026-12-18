@@ -157,7 +157,8 @@ class ImportPreviewTest(unittest.TestCase):
 
     def test_seed_roster_puts_pseudonymous_members_into_demo_db(self):
         import sqlite3
-        from sheet_import import ACTIVE_SINCE, roster_members, seed_roster
+        from datetime import date
+        from sheet_import import roster_members, seed_roster
         members = roster_members(self.ROSTER)
         self.assertEqual(["가상회원 하나", "가상회원 둘", "가상회원 셋", "가상회원 넷", "가상회원 다섯"],
                          [m["name"] for m in members])
@@ -169,8 +170,10 @@ class ImportPreviewTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         db = Path(temp.name) / "seed.sqlite3"
         initialize(db)
-        result = seed_roster(db, self.ROSTER)
+        result = seed_roster(db, self.ROSTER, today=date(2026, 12, 16))
         self.assertFalse(result["skipped"])
+        self.assertEqual("2026-12-14", result["weekStart"])
+        self.assertEqual("2026-10-05", result["activeSince"])
         self.assertEqual(5, result["members"])
         # 하나(월수 18:40, 11-04), 둘(화목 10:20, 11-20)만 최근 재등록 + 시간 있음 → 4개 수업
         self.assertEqual(4, result["slots"])
@@ -197,7 +200,32 @@ class ImportPreviewTest(unittest.TestCase):
         again = seed_roster(db, self.ROSTER)
         self.assertTrue(again["skipped"])
         self.assertTrue(again["same"])
-        self.assertTrue(ACTIVE_SINCE < "2026-12-14")
+
+    def test_seed_week_follows_today_and_state_exposes_days(self):
+        import sqlite3
+        from datetime import date
+        from server import get_state, get_week_preview
+        from sheet_import import seed_roster, week_dates
+        self.assertEqual("2026-12-21", week_dates(date(2026, 12, 19))["월"], "주말이면 다음 주로")
+        self.assertEqual("2026-12-14", week_dates(date(2026, 12, 18))["월"])
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = Path(temp.name) / "week.sqlite3"
+        initialize(db)
+        demo = get_state(db, "admin")
+        self.assertEqual(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"], demo["days"],
+                         "내장 가상 샘플은 고정 주간을 유지한다")
+        self.assertEqual("2026-12-21", get_week_preview(db)["weekStart"])
+        result = seed_roster(db, self.ROSTER, today=date(2027, 1, 6))
+        self.assertEqual("2027-01-04", result["weekStart"])
+        self.assertEqual("2026-10-26", result["activeSince"])
+        state = get_state(db, "admin")
+        self.assertEqual(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"], state["days"])
+        self.assertTrue(state["slots"], "70일 안 재등록 회원이 그 주 수업에 들어간다")
+        self.assertTrue(all(s["date"] in state["days"] for s in state["slots"]))
+        self.assertEqual("2027-01-11", get_week_preview(db)["weekStart"], "다음 주 미리보기도 따라간다")
+        with closing(sqlite3.connect(db)) as conn:
+            self.assertEqual("2027-01-04", conn.execute("SELECT value FROM metadata WHERE key='week_start'").fetchone()[0])
 
     def test_seed_refuses_db_with_recurring_schedules_and_keeps_integrity(self):
         import sqlite3

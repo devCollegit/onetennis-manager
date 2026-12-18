@@ -299,6 +299,8 @@ body.working .hero{display:none}
  .person select{grid-column:1/2}
  .person label{grid-column:2/3}
  .person .save{grid-column:3/4;width:auto}
+ /* 터치 권장 최소 44px (iOS HIG) */
+ .person select,.person label,.person .save,.members.dense .member-tools button{min-height:44px}
 }
 /* 주간 보기 컴팩트 */
 .week-day{padding:6px;gap:4px}
@@ -326,7 +328,14 @@ function applyCoachLabels(labels){
  for(const [k,v] of Object.entries(labels)){if(Object.hasOwn(COACH,k)&&typeof v==="string"&&v)COACH[k]=v;}
  for(const o of document.querySelectorAll("#staffRole option, #role option")){if(COACH[o.value])o.textContent=COACH[o.value];}
 }
-const DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
+let DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:"2026-12-"+(14+i)}));
+// 서버가 state.days(월~금 ISO)를 주면 시범 주간을 그걸로 바꾼다. 내장 가상 샘플은 12/14 주, 명단 이관은 오늘이 속한 주.
+function applyDays(days){
+ if(!Array.isArray(days)||days.length!==5||!days.every(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)))return false;
+ if(days.every((d,i)=>DAYS[i]&&DAYS[i].date===d))return false;
+ DAYS=["월","화","수","목","금"].map((label,i)=>({label,date:days[i]}));
+ return true;
+}
 function dateParts(iso){const [year,month,day]=iso.split("-").map(Number);return {year,month,day};}
 function dayLabel(iso){const d=DAYS.find(x=>x.date===iso);return d?dateParts(iso).month+"/"+dateParts(iso).day+"("+d.label+")":iso;}
 function fullDate(iso,label){const {year,month,day}=dateParts(iso);return year+"년 "+month+"월 "+day+"일 "+label+"요일";}
@@ -1433,6 +1442,7 @@ function renderDashboard(){
   '<section class="dash-card"><h3>주의 회원 <small>잔여·결제·재등록</small></h3><div class="dash-members">'+watchRows+'</div><button type="button" class="secondary" data-dash-view="members">회원 전체 보기</button></section></div>';
 }
 function render(){
+ if(state&&applyDays(state.days)&&!DAYS.some(d=>d.date===date))date=DAYS[0].date;
  const slots=state?.slots??[];
  const active=daySlots(slots,date);
  const calendarDays=calendarDaysFor(date),selectedDay=calendarDays.find(d=>d.date===date)??calendarDays[0];
