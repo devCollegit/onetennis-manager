@@ -62,7 +62,7 @@ class MemberScheduleTest(unittest.TestCase):
         self.assertEqual((0, False, None, ""), (member["remaining"], member["paid"],
                                                 member["passStart"], member["nextRenewal"]))
         self.assertEqual(4, member["schedule"]["totalSessions"])
-        self.assertEqual((1, 20), (member["weekly"], member["lessonMinutes"]))
+        self.assertEqual((2, 30), (member["weekly"], member["lessonMinutes"]))
         self.assertEqual(4, len(member["lessons"]))
         self.assertEqual(state, self.save())
         with self.assertRaises(ApiError) as error:
@@ -103,6 +103,15 @@ class MemberScheduleTest(unittest.TestCase):
                 "SELECT count(*) FROM schedule_lessons WHERE member_id='new-1'").fetchone()[0])
             self.assertEqual(1, conn.execute(
                 "SELECT count(*) FROM schedule_requests WHERE request_id=?", (request,)).fetchone()[0])
+
+    def test_new_member_pass_defaults_match_eight_session_schedule(self):
+        state = self.save("eight-session-defaults", totalSessions=8)
+        member = self.member(state)
+
+        self.assertEqual(8, len(member["lessons"]))
+        self.assertEqual((2, 30, 8), (member["weekly"], member["lessonMinutes"], member["passSize"]))
+        self.assertEqual((2, 30, 8), (member["schedule"]["weekly"], member["schedule"]["minutes"],
+                                     member["schedule"]["totalSessions"]))
 
     def test_uncommitted_legacy_save_requires_fresh_preview_without_writes(self):
         legacy_request = {**self.payload, "requestId": "legacy-uncommitted"}

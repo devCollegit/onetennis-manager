@@ -890,10 +890,10 @@ def save_member_schedule(db, role, data, *, include_assignment=False):
         if not hmac.compare_digest(data["previewToken"], expected_token):
             raise ApiError(409, "미리보기 이후 일정이 변경되었습니다. 다시 미리 보세요.", code="STALE_PREVIEW")
         member = data["memberId"]
-        conn.execute("""INSERT INTO members(id,name,coach,remaining,next_renewal,paid)
-                        VALUES(?,?,?,0,'',0)
+        conn.execute("""INSERT INTO members(id,name,coach,remaining,next_renewal,paid,weekly,lesson_minutes)
+                        VALUES(?,?,?,0,'',0,?,?)
                         ON CONFLICT(id) DO UPDATE SET name=excluded.name,coach=excluded.coach""",
-                     (member, data["name"].strip(), data["coach"]))
+                     (member, data["name"].strip(), data["coach"], schedule["weekly"], schedule["minutes"]))
         for row in plan["changes"]["removed"]:
             slot = row["slotId"]
             conn.execute("DELETE FROM schedule_lessons WHERE member_id=? AND slot_id=?", (member, slot))
